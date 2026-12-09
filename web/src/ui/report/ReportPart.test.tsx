@@ -170,4 +170,21 @@ describe("ReportPart", () => {
     expect(notice.className).toContain("text-ink-muted");
     expect(container.textContent).toContain("model narrative skipped: stub mode");
   });
+
+  it("a failed model narrative is labelled unavailable, not withheld, and the raw flag stays listed", () => {
+    const { container } = show({ ...payload, narrative: { template_md: "Plain template text.", llm_md: null, grounded: false, flags: ["model narrative failed: ThrottlingException"] } });
+    const notice = screen.getByText("AI narrative unavailable (model error); template shown");
+    expect(notice.tagName).toBe("P");
+    expect(notice.className).toContain("text-ink-muted");
+    expect(notice.className).not.toContain("font-medium");
+    expect(screen.queryByText("AI narrative withheld")).toBeNull();
+    const items = Array.from(container.querySelectorAll("ul li")).map((li) => li.textContent);
+    expect(items).toContain("model narrative failed: ThrottlingException");
+  });
+
+  it("only a flag that starts with the failure prefix triggers the unavailable label", () => {
+    show({ ...payload, narrative: { template_md: "Plain template text.", llm_md: null, grounded: false, flags: ["note: model narrative failed earlier"] } });
+    expect(screen.getByText("AI narrative withheld")).toBeTruthy();
+    expect(screen.queryByText("AI narrative unavailable (model error); template shown")).toBeNull();
+  });
 });
