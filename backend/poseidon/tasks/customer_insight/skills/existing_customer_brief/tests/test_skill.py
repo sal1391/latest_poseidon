@@ -197,7 +197,7 @@ def test_ports_caption_single_day():
     window = PeriodWindow(dt.date(2026, 6, 29), dt.date(2026, 6, 30))
 
     assert skill._ports_caption(window, 1) == (
-        "Top ports by gross profit, last 1 days (Jun 29, 2026)"
+        "Top ports by gross profit, last 1 day (Jun 29, 2026)"
     )
 
 

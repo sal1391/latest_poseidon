@@ -310,7 +310,8 @@ def _ports_caption(window: PeriodWindow, recency_days: int) -> str:
         label = f"{_short_date(first, with_year=False)} - {_short_date(last, with_year=True)}"
     else:
         label = f"{_short_date(first, with_year=True)} - {_short_date(last, with_year=True)}"
-    return f"Top ports by gross profit, last {recency_days} days ({label})"
+    unit = "day" if recency_days == 1 else "days"
+    return f"Top ports by gross profit, last {recency_days} {unit} ({label})"
 
 
 def _ports_table(result: BreakdownResult, window: PeriodWindow, recency_days: int) -> dict:
