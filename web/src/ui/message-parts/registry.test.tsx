@@ -72,6 +72,13 @@ describe("PartRenderer", () => {
     expect(screen.getByText("1,000")).toBeTruthy();
   });
 
+  it("metric grids caption each period in words, never raw ISO dates", () => {
+    const { container } = render(<PartRenderer part={{ kind: "metric_grid", payload: { periods: { a: { start: "2026-05-01", end: "2026-06-01" }, b: { start: "2026-06-01", end: "2026-07-01" } }, metrics: [{ name: "GP", friendly: "Gross profit", a: 1000, b: 2000, unit: "USD" }] } }} />);
+    expect(screen.getByText("May 2026")).toBeTruthy();
+    expect(screen.getByText("June 2026")).toBeTruthy();
+    expect(container.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  });
+
   it("artifacts render a plain download anchor", () => {
     render(<PartRenderer part={{ kind: "artifact", payload: { name: "brief.pdf", url: "https://example.invalid/b.pdf", mime: "application/pdf" } }} />);
     const a = screen.getByText("brief.pdf").closest("a")!;
