@@ -45,6 +45,10 @@
       "Customer",
       "Gross Profit"
      ],
+     "formats": [
+      null,
+      "integer"
+     ],
      "rows": [
       [
        "Northstar Lines",
@@ -122,6 +126,10 @@
     "columns": [
      "Customer",
      "Gross Profit"
+    ],
+    "formats": [
+     null,
+     "integer"
     ],
     "rows": [
      [

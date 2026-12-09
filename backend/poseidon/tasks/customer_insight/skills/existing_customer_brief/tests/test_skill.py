@@ -144,33 +144,85 @@ def test_metric_grid_shape_and_rounding():
     assert margin["a"] == 100.4 and margin["b"] == 200.6
 
 
+def _ports_result(rows):
+    return BreakdownResult(entity="MARINE_SALES_PLANNING_V", group_by="LOC_NM", rows=rows)
+
+
 def test_ports_table_shape_and_rounding():
-    result = BreakdownResult(
-        entity="MARINE_SALES_PLANNING_V",
-        group_by="LOC_NM",
-        rows=[
+    result = _ports_result(
+        [
             BreakdownRow(key="Singapore", values={"GP": 120000.4}),
             BreakdownRow(key="Rotterdam", values={"GP": 95000.6}),
-        ],
+        ]
     )
 
-    part = skill._ports_table(result)
+    part = skill._ports_table(result, PeriodWindow(dt.date(2026, 5, 31), dt.date(2026, 6, 30)), 30)
 
     assert part == {
         "kind": "table",
         "payload": {
             "columns": ["Port", "Gross Profit"],
             "rows": [["Singapore", 120000], ["Rotterdam", 95001]],
+            "formats": [None, "integer"],
+            "title": "Top ports by gross profit, last 30 days (May 31 - Jun 29, 2026)",
         },
     }
 
 
 def test_ports_table_empty_rows_renders_an_empty_table_not_a_crash():
-    result = BreakdownResult(entity="MARINE_SALES_PLANNING_V", group_by="LOC_NM", rows=[])
-
-    part = skill._ports_table(result)
+    part = skill._ports_table(
+        _ports_result([]), PeriodWindow(dt.date(2026, 5, 31), dt.date(2026, 6, 30)), 30
+    )
 
     assert part["payload"]["rows"] == []
+
+
+def test_ports_caption_same_year():
+    window = PeriodWindow(dt.date(2026, 5, 31), dt.date(2026, 6, 30))
+
+    assert skill._ports_caption(window, 30) == (
+        "Top ports by gross profit, last 30 days (May 31 - Jun 29, 2026)"
+    )
+
+
+def test_ports_caption_cross_year():
+    window = PeriodWindow(dt.date(2025, 12, 15), dt.date(2026, 1, 15))
+
+    assert skill._ports_caption(window, 31) == (
+        "Top ports by gross profit, last 31 days (Dec 15, 2025 - Jan 14, 2026)"
+    )
+
+
+def test_ports_caption_single_day():
+    window = PeriodWindow(dt.date(2026, 6, 29), dt.date(2026, 6, 30))
+
+    assert skill._ports_caption(window, 1) == (
+        "Top ports by gross profit, last 1 day (Jun 29, 2026)"
+    )
+
+
+def test_ports_table_markdown_prints_title_line_above_table():
+    part = skill._ports_table(
+        _ports_result([BreakdownRow(key="Singapore", values={"GP": 5.0})]),
+        PeriodWindow(dt.date(2026, 5, 31), dt.date(2026, 6, 30)),
+        30,
+    )
+
+    md = skill._ports_table_markdown(part["payload"])
+
+    assert md.splitlines()[:4] == [
+        "## Top Ports",
+        "",
+        "Top ports by gross profit, last 30 days (May 31 - Jun 29, 2026)",
+        "",
+    ]
+    assert "| Port | Gross Profit |" in md
+
+
+def test_ports_table_markdown_without_title_is_unchanged():
+    md = skill._ports_table_markdown({"columns": ["Port", "Gross Profit"], "rows": [["A", 1]]})
+
+    assert md.splitlines()[:3] == ["## Top Ports", "", "| Port | Gross Profit |"]
 
 
 def test_ports_window_spans_recency_days_ending_at_anchor():

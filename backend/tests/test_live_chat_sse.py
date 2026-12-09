@@ -459,6 +459,7 @@ async def test_live_turn_streams_the_flagship_frame_sequence_and_table_and_proof
             ["Blue Anchor Marine", 268500],
             ["Crestline Freight", 155250],
         ],
+        "formats": [None, "integer"],
     }
 
     proof_payload = payloads[4]

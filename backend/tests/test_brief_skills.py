@@ -258,7 +258,8 @@ def test_existing_customer_brief_full_run_part_order_and_proof_pinned(monkeypatc
     assert result.artifacts == []
 
 
-def test_existing_customer_brief_metric_grid_and_table_content():
+def test_existing_customer_brief_metric_grid_and_table_content(monkeypatch):
+    monkeypatch.setattr(existing_skill, "_today", lambda: _ANCHOR)
     ctx = _ctx(data=_FakeDataClient(), tools=_Tools(research=FixtureResearchTool()))
     args = existing_schema.Args(customer="Northstar Lines")
 
@@ -275,6 +276,8 @@ def test_existing_customer_brief_metric_grid_and_table_content():
         "payload": {
             "columns": ["Port", "Gross Profit"],
             "rows": [["Singapore", 20000], ["Rotterdam", 10000]],
+            "formats": [None, "integer"],
+            "title": "Top ports by gross profit, last 365 days (Jul 1, 2025 - Jun 30, 2026)",
         },
     }
 

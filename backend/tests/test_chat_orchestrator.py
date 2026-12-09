@@ -757,6 +757,7 @@ def test_flagship_singapore_top_gp_frame_sequence_and_writer_rows(monkeypatch):
             ["Blue Anchor Marine", 268500],
             ["Crestline Freight", 155250],
         ],
+        "formats": [None, "integer"],
     }
 
     proof_part = decoded[4][2]

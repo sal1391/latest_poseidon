@@ -50,6 +50,7 @@ from poseidon.tasks.data_qa.skills.metric_query.tools.compare_breakdown import (
 from poseidon.tasks.data_qa.skills.metric_query.tools.format_parts import (
     EMPTY_RESULT_PROOF,
     NO_DATA_TEXT,
+    column_format,
     format_parts,
 )
 from poseidon.tasks.data_qa.skills.metric_query.tools.frame_breakdown import (
@@ -232,6 +233,7 @@ def test_format_parts_breakdown_table_and_proof():
                     ["Blue Anchor Marine", 98200, 1981, 49.57],
                     ["Crestline Freight", 0, 0, None],
                 ],
+                "formats": [None, "integer", "integer", None],
             },
         }
     ]
@@ -680,6 +682,7 @@ def test_compare_breakdown_parts_caps_at_top_n_and_omits_driver_without_volume()
                     "%",
                 ],
                 "rows": [["A", 10, 40, 30, 300.0]],
+                "formats": [None, "integer", "integer", "integer", None],
             },
         }
     ]
@@ -1275,3 +1278,98 @@ def test_share_of_total_ratio_metrics_show_na_share():
         ["Gross Profit", 20, 100, 20.0],
         ["Margin", 20.0, 25.0, "n/a"],
     ]
+
+
+# ---------------------------------------------------------------------------
+# formats hints on table parts (output-formatting F3/F4)
+# ---------------------------------------------------------------------------
+
+
+def test_column_format_maps_metrics():
+    assert column_format("WIN_RATE") == "percent"
+    assert column_format("MARGIN") is None
+    assert column_format("GP") == "integer"
+    assert column_format("VOLUME") == "integer"
+    assert column_format("NUM_WON") == "integer"
+
+
+def test_breakdown_table_formats_one_per_column_margin_is_none():
+    parts, _ = format_parts(_BREAKDOWN_SPEC, _BREAKDOWN_RESULT, SETTINGS)
+
+    assert parts[0]["payload"]["formats"] == [None, "integer", "integer", None]
+    assert len(parts[0]["payload"]["formats"]) == len(parts[0]["payload"]["columns"])
+
+
+def test_breakdown_table_win_rate_column_is_percent():
+    spec = replace(_BREAKDOWN_SPEC, metrics=("WIN_RATE", "GP"))
+    result = BreakdownResult(
+        entity=SALES,
+        group_by="CUST_NM",
+        rows=[BreakdownRow(key="Northstar Lines", values={"WIN_RATE": 0.4567, "GP": 10.0})],
+    )
+
+    parts, _ = format_parts(spec, result, SETTINGS)
+
+    assert parts[0]["payload"]["formats"] == [None, "percent", "integer"]
+    assert parts[0]["payload"]["rows"] == [["Northstar Lines", 0.46, 10]]
+
+
+def test_metric_value_table_has_no_formats():
+    spec = MetricQuerySpec(entity=SALES, metrics=("GP",), period=APRIL, filters={})
+    result = MetricResult(
+        entity=SALES, period=PeriodRange(APRIL.start, APRIL.end), values={"GP": 5.0}
+    )
+
+    parts, _ = format_parts(spec, result, SETTINGS)
+
+    assert "formats" not in parts[0]["payload"]
+
+
+def test_compare_breakdown_formats_with_and_without_driver():
+    prior = _result(_rows(A=(100.0, 10.0)))
+    current = _result(_rows(A=(150.0, 10.0)))
+
+    parts, _ = compare_breakdown_parts(
+        _breakdown_spec(APRIL), current, _breakdown_spec(PRIOR_APRIL), prior, SETTINGS, 5
+    )
+    for part in parts:
+        assert part["payload"]["formats"] == [None, "integer", "integer", "integer", None, None]
+
+    spec_c = replace(_breakdown_spec(APRIL), metrics=("GP",))
+    spec_p = replace(_breakdown_spec(PRIOR_APRIL), metrics=("GP",))
+    parts, _ = compare_breakdown_parts(spec_c, current, spec_p, prior, SETTINGS, 5)
+    assert parts[0]["payload"]["formats"] == [None, "integer", "integer", "integer", None]
+
+
+def test_compare_breakdown_margin_columns_are_none_and_pct_stays_none():
+    spec_c = replace(_breakdown_spec(APRIL), metrics=("MARGIN",))
+    spec_p = replace(_breakdown_spec(PRIOR_APRIL), metrics=("MARGIN",))
+    prior = _result([BreakdownRow(key="A", values={"MARGIN": 10.0})])
+    current = _result([BreakdownRow(key="A", values={"MARGIN": 12.0})])
+
+    parts, _ = compare_breakdown_parts(spec_c, current, spec_p, prior, SETTINGS, 5)
+
+    assert parts[0]["payload"]["formats"] == [None, None, None, None, None]
+
+
+def test_frame_breakdown_formats_with_bucket_keys_and_metrics():
+    spec, result = _frame(
+        ("LOC_NM", "MONTH"), [(("Rotterdam", "2025-01-01"), {"GP": 40.0, "VOLUME": 4.0})]
+    )
+    parts, _ = frame_breakdown_parts(spec, result, SETTINGS, order_by="GP", order="desc", top_n=2)
+
+    assert parts[0]["payload"]["formats"] == [None, None, "integer", "integer"]
+
+
+def test_frame_breakdown_formats_without_bucket_and_margin_is_none():
+    spec = FrameQuerySpec(
+        entity=SALES, metrics=("GP", "MARGIN"), period=_YEAR_2025, group_by=("LOC_NM", "CUST_NM")
+    )
+    result = FrameResult(
+        entity=SALES,
+        group_by=spec.group_by,
+        rows=[FrameRow(("Rotterdam", "A"), {"GP": 40.0, "MARGIN": 3.0})],
+    )
+    parts, _ = frame_breakdown_parts(spec, result, SETTINGS, order_by="GP", order="desc", top_n=2)
+
+    assert parts[0]["payload"]["formats"] == [None, None, "integer", None]

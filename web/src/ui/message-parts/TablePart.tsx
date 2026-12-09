@@ -1,15 +1,24 @@
 import { TABLE, TD, TD_NUM, TH, TR } from "../primitives/data-table";
 import type { PartProps, TablePayload } from "./registry";
 
+/** A percent column carries 0-1 fractions; strings and every other format fall
+ * back to the default (thousands separators on integers, other numbers as-is). */
+function formatCell(cell: string | number, format: string | null | undefined): string | number {
+  if (typeof cell !== "number") return cell;
+  if (format === "percent") return `${(cell * 100).toFixed(1)}%`;
+  return Number.isInteger(cell) ? cell.toLocaleString("en-US") : cell;
+}
+
 /** Renders `table` parts as a plain table inside a horizontal scroll
  * wrapper: one header cell per column, numeric cells right-aligned with
  * tabular figures so a column of amounts lines up on its decimal point,
  * rows lifting to the raised surface on hover (spec 4). */
 export function TablePart({ part }: PartProps) {
-  const { columns, rows } = part.payload as TablePayload;
+  const { columns, rows, formats, title } = part.payload as TablePayload;
   return (
     <div className="overflow-x-auto">
       <table className={TABLE}>
+        {title ? <caption className="caption-top text-left text-[12px] text-ink-muted pb-1">{title}</caption> : null}
         <thead>
           <tr>
             {columns.map((column) => (
@@ -24,7 +33,7 @@ export function TablePart({ part }: PartProps) {
             <tr key={rowIndex} className={TR}>
               {row.map((cell, cellIndex) => (
                 <td key={cellIndex} className={typeof cell === "number" ? TD_NUM : TD}>
-                  {typeof cell === "number" && Number.isInteger(cell) ? cell.toLocaleString("en-US") : cell}
+                  {formatCell(cell, formats?.[cellIndex])}
                 </td>
               ))}
             </tr>

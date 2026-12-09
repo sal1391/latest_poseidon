@@ -39,6 +39,7 @@ from .format_parts import (
     _friendly_and_unit,
     _header_proof,
     _round,
+    column_format,
 )
 
 # Rows fetched per window before the merge. Wider than any display cap so a
@@ -111,6 +112,10 @@ def compare_breakdown_parts(
         columns = [dimension, f"{friendly} prior", f"{friendly} current", "Change", "%"]
         if drivers is not None:
             columns.append("Driver")
+        fmt = column_format(m)
+        formats = [None, fmt, fmt, fmt, None]
+        if drivers is not None:
+            formats.append(None)
         rows = []
         for key in keys:
             a = _value(prior, key, m)
@@ -120,7 +125,7 @@ def compare_breakdown_parts(
             if drivers is not None:
                 row.append(drivers[key])
             rows.append(row)
-        parts.append(table_part(columns=columns, rows=rows))
+        parts.append(table_part(columns=columns, rows=rows, formats=formats))
 
     proof.append(f"Rows: {len(keys)} (merged over the top {spec_current.top_n} per window)")
     return parts, proof

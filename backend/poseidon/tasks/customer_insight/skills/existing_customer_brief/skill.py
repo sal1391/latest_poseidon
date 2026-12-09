@@ -291,9 +291,37 @@ def _metric_grid(prior: MetricResult, ytd: MetricResult) -> dict:
     return metric_grid_part(periods=periods, metrics=metrics)
 
 
-def _ports_table(result: BreakdownResult) -> dict:
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _short_date(d: date, *, with_year: bool) -> str:
+    text = f"{_MONTHS[d.month - 1]} {d.day}"
+    return f"{text}, {d.year}" if with_year else text
+
+
+def _ports_caption(window: PeriodWindow, recency_days: int) -> str:
+    """The ports table's caption. ``window.end`` is exclusive, so the label
+    names the inclusive span ``window.start`` .. ``window.end - 1 day``."""
+    first = window.start
+    last = window.end - timedelta(days=1)
+    if first == last:
+        label = _short_date(first, with_year=True)
+    elif first.year == last.year:
+        label = f"{_short_date(first, with_year=False)} - {_short_date(last, with_year=True)}"
+    else:
+        label = f"{_short_date(first, with_year=True)} - {_short_date(last, with_year=True)}"
+    unit = "day" if recency_days == 1 else "days"
+    return f"Top ports by gross profit, last {recency_days} {unit} ({label})"
+
+
+def _ports_table(result: BreakdownResult, window: PeriodWindow, recency_days: int) -> dict:
     rows = [[row.key, _round("GP", row.values.get("GP"))] for row in result.rows]
-    return table_part(columns=_PORTS_COLUMNS, rows=rows)
+    return table_part(
+        columns=_PORTS_COLUMNS,
+        rows=rows,
+        formats=[None, "integer"],
+        title=_ports_caption(window, recency_days),
+    )
 
 
 def _data_summary(
@@ -375,7 +403,10 @@ def _ports_table_markdown(payload: dict) -> str:
     columns = payload["columns"]
     header = "| " + " | ".join(columns) + " |"
     divider = "| " + " | ".join(["---"] * len(columns)) + " |"
-    lines = ["## Top Ports", "", header, divider]
+    lines = ["## Top Ports", ""]
+    if payload.get("title"):
+        lines += [payload["title"], ""]
+    lines += [header, divider]
     for row in payload["rows"]:
         lines.append("| " + " | ".join(str(cell) for cell in row) + " |")
     return "\n".join(lines)
@@ -408,12 +439,11 @@ def run(ctx: SkillContext, args: Args) -> SkillResult:
     except ValueError as exc:
         return SkillResult(ok=False, error=problem(422, "invalid brief request", str(exc)))
 
-    ports_result, ports_proof = fetch_top_ports(
-        ctx.data, args.customer, _ports_window(anchor, args.recency_days), top_n=_TOP_N
-    )
+    ports_window = _ports_window(anchor, args.recency_days)
+    ports_result, ports_proof = fetch_top_ports(ctx.data, args.customer, ports_window, top_n=_TOP_N)
 
     grid_part = _metric_grid(prior, ytd)
-    ports_part = _ports_table(ports_result)
+    ports_part = _ports_table(ports_result, ports_window, args.recency_days)
     parts: list[dict] = [grid_part, ports_part]
     _emit(ctx, grid_part)
     _emit(ctx, ports_part)

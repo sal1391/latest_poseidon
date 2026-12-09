@@ -292,6 +292,7 @@ async def test_scripted_four_turn_conversation_against_live_seeded_postgres():
             ["Blue Anchor Marine", 30411],
             ["Northstar Lines", 25325],
         ],
+        "formats": [None, "integer"],
     }
 
     proof_1 = payloads_1[4]
@@ -870,6 +871,7 @@ async def test_existing_customer_brief_flow_scripted_against_live_seeded_postgre
     assert table_3["payload"] == {
         "columns": ["Customer", "Gross Profit"],
         "rows": [["Northstar Lines", 25325]],
+        "formats": [None, "integer"],
     }
 
     proof_3 = payloads_3[4]
