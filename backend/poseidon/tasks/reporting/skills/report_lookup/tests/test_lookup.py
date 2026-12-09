@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from poseidon.core.analytics import mom
 from poseidon.core.config import Settings
 from poseidon.core.identity import UserContext
 from poseidon.core.skills.context import ConversationSlots, SkillContext
@@ -11,6 +12,7 @@ from poseidon.core.skills.registry import SkillRegistry
 from poseidon.tasks.reporting.skills.monthly_performance.tests.payload_fixture import (
     minimal_payload,
 )
+from poseidon.tasks.reporting.skills.monthly_performance.tools.payload import kpi_from_delta
 from poseidon.tasks.reporting.skills.report_lookup.skill import GONE_TEXT, NO_REPORT_TEXT
 
 SKILL = "reporting.report_lookup"
@@ -101,6 +103,15 @@ def test_kpis_is_a_table_of_the_payloads_display_strings(registry):
     ]
     assert "Win Rate" in by_label
     assert all(isinstance(cell, str) for row in part["payload"]["rows"] for cell in row)
+
+
+def test_kpis_win_rate_row_reads_as_percent_and_points(registry):
+    payload = minimal_payload()
+    payload["kpis"]["WIN_RATE"] = kpi_from_delta(mom.delta(0.46, 0.50), "WIN_RATE")
+    result = _lookup(registry, _ctx(store=_FakeStore(payload)), section="kpis")
+    (part,) = result.parts
+    by_label = {row[0]: row for row in part["payload"]["rows"]}
+    assert by_label["Win Rate"] == ["Win Rate", "46.0%", "50.0%", "+4.0 pts", "+8.7%"]
 
 
 def test_one_row_remaining_is_singular(registry):

@@ -30,6 +30,7 @@ from .format_parts import (
     _header_proof,
     _is_empty,
     _round,
+    row_format,
 )
 
 _FILTERS_PREFIX = "Filters: "
@@ -83,4 +84,8 @@ def share_parts(
             ]
         )
     proof.append(f"Metrics: {len(rows)} values")
-    return [table_part(columns=["Metric", "Selection", "Total", "Share %"], rows=rows)], proof
+    row_formats = [row_format(m) for m in selection.metrics]
+    part = table_part(
+        columns=["Metric", "Selection", "Total", "Share %"], rows=rows, row_formats=row_formats
+    )
+    return [part], proof

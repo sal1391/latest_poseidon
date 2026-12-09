@@ -44,7 +44,9 @@ export interface TablePayload {
   columns: string[];
   rows: (string | number)[][];
   /** One entry per column; "percent" means a 0-1 fraction. Optional and additive. */
-  formats?: ("percent" | "integer" | null)[];
+  formats?: ("percent" | "integer" | "points" | null)[];
+  /** One entry per row; used where the column entry is null or absent. "points" is a 0-1 fraction difference. */
+  row_formats?: ("percent" | "integer" | "points" | null)[];
   title?: string;
 }
 export interface ProofPayload {

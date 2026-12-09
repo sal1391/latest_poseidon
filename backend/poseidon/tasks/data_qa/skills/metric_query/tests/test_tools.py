@@ -50,8 +50,10 @@ from poseidon.tasks.data_qa.skills.metric_query.tools.compare_breakdown import (
 from poseidon.tasks.data_qa.skills.metric_query.tools.format_parts import (
     EMPTY_RESULT_PROOF,
     NO_DATA_TEXT,
+    change_format,
     column_format,
     format_parts,
+    row_format,
 )
 from poseidon.tasks.data_qa.skills.metric_query.tools.frame_breakdown import (
     BUCKET_HEADERS,
@@ -301,6 +303,7 @@ def test_format_parts_metric_without_compare():
             "payload": {
                 "columns": ["Metric", "Value"],
                 "rows": [["Gross Profit", 204000], ["Volume", 4103]],
+                "row_formats": [None, None],
             },
         }
     ]
@@ -1373,3 +1376,60 @@ def test_frame_breakdown_formats_without_bucket_and_margin_is_none():
     parts, _ = frame_breakdown_parts(spec, result, SETTINGS, order_by="GP", order="desc", top_n=2)
 
     assert parts[0]["payload"]["formats"] == [None, None, "integer", None]
+
+
+def test_change_format_and_row_format_map_metrics():
+    assert change_format("WIN_RATE") == "points"
+    assert change_format("GP") == "integer"
+    assert change_format("MARGIN") is None
+    assert row_format("WIN_RATE") == "percent"
+    assert row_format("GP") is None
+    assert row_format("MARGIN") is None
+
+
+def test_compare_breakdown_win_rate_change_is_points():
+    spec_c = replace(_breakdown_spec(APRIL), metrics=("WIN_RATE",))
+    spec_p = replace(_breakdown_spec(PRIOR_APRIL), metrics=("WIN_RATE",))
+    prior = _result([BreakdownRow(key="A", values={"WIN_RATE": 0.46})])
+    current = _result([BreakdownRow(key="A", values={"WIN_RATE": 0.50})])
+
+    parts, _ = compare_breakdown_parts(spec_c, current, spec_p, prior, SETTINGS, 5)
+
+    assert parts[0]["payload"]["formats"] == [None, "percent", "percent", "points", None]
+    assert parts[0]["payload"]["rows"] == [["A", 0.46, 0.5, 0.04, 8.7]]
+
+
+def test_metric_value_table_row_formats_mark_win_rate_only():
+    spec = MetricQuerySpec(
+        entity=SALES, metrics=("GP", "WIN_RATE", "MARGIN"), period=APRIL, filters={}
+    )
+    result = MetricResult(
+        entity=SALES,
+        period=PeriodRange(APRIL.start, APRIL.end),
+        values={"GP": 204000.4, "WIN_RATE": 0.4567, "MARGIN": 98.766},
+    )
+
+    parts, _ = format_parts(spec, result, SETTINGS)
+
+    payload = parts[0]["payload"]
+    assert payload["rows"] == [["Gross Profit", 204000], ["Win Rate", 0.46], ["Margin", 98.77]]
+    assert payload["row_formats"] == [None, "percent", None]
+    assert "formats" not in payload
+
+
+def test_share_of_total_win_rate_row_is_percent_share_na():
+    client = _ShareClient([{"GP": 20.0, "WIN_RATE": 0.5}, {"GP": 100.0, "WIN_RATE": 0.4}])
+    args = _args(
+        metrics=["GP", "WIN_RATE"],
+        filters=[DimFilter(column="CUST_NM", values=["Northstar Lines"])],
+        share_of_total=["CUSTOMER_TEAM_NAME"],
+    )
+    res = run(_ctx(client, state=_ROTTERDAM), args)
+
+    assert res.ok is True
+    (table,) = res.parts
+    assert table["payload"]["rows"] == [
+        ["Gross Profit", 20, 100, 20.0],
+        ["Win Rate", 0.5, 0.4, "n/a"],
+    ]
+    assert table["payload"]["row_formats"] == [None, "percent"]
