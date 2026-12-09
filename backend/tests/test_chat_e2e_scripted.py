@@ -332,6 +332,7 @@ async def test_scripted_four_turn_conversation_against_live_seeded_postgres():
     assert table_2["payload"] == {
         "columns": ["Metric", "Value"],
         "rows": [["Gross Profit", 3629779]],
+        "row_formats": [None],
     }
     proof_2 = payloads_2[4]
     assert proof_2["payload"]["lines"] == [
@@ -357,7 +358,11 @@ async def test_scripted_four_turn_conversation_against_live_seeded_postgres():
     turn_id_3 = payloads_3[0]["turn_id"]
 
     table_3 = payloads_3[3]
-    assert table_3["payload"] == {"columns": ["Metric", "Value"], "rows": [["Gross Profit", 58803]]}
+    assert table_3["payload"] == {
+        "columns": ["Metric", "Value"],
+        "rows": [["Gross Profit", 58803]],
+        "row_formats": [None],
+    }
     proof_3 = payloads_3[4]
     assert proof_3["payload"]["lines"] == [
         "Entity: SANDBOX.MCA.MARINE_SALES_PLANNING_V",

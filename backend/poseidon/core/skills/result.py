@@ -24,7 +24,7 @@ def text_part(markdown: str) -> dict:
     return {"kind": "text", "payload": {"markdown": markdown}}
 
 
-_TABLE_FORMATS = ("percent", "integer", None)
+_TABLE_FORMATS = ("percent", "integer", "points", None)
 
 
 def table_part(
@@ -32,6 +32,7 @@ def table_part(
     rows: list[list],
     *,
     formats: list[str | None] | None = None,
+    row_formats: list[str | None] | None = None,
     title: str | None = None,
 ) -> dict:
     """A tabular result — a breakdown, a top-N, a metric/value pair list.
@@ -40,11 +41,15 @@ def table_part(
     value that has already been emitted, and a caller that keeps mutating the
     list it passed in must not be able to rewrite it after the fact.
 
-    ``formats`` and ``title`` are optional presentation hints, additive to the
-    frozen part contract: when given they ride after ``rows`` (``formats``
-    first), and when absent the payload is exactly ``{"columns", "rows"}``.
-    ``formats`` carries one entry per column, each ``"percent"``, ``"integer"``
-    or ``None`` (no opinion); any other shape raises ``ValueError``.
+    ``formats``, ``row_formats`` and ``title`` are optional presentation hints,
+    additive to the frozen part contract: when given they ride after ``rows``
+    in that order, and when absent the payload is exactly ``{"columns",
+    "rows"}``. ``formats`` carries one entry per column and ``row_formats`` one
+    entry per row (a row hint overrides the column hint for that row, for
+    tables like Metric | Value whose rows are different metrics). Each entry is
+    ``"percent"`` (a 0-1 fraction shown as a percent), ``"integer"``,
+    ``"points"`` (a 0-1 fraction difference shown as percentage points) or
+    ``None`` (no opinion); any other shape raises ``ValueError``.
     """
     payload: dict = {"columns": list(columns), "rows": [list(row) for row in rows]}
     if formats is not None:
@@ -56,6 +61,15 @@ def table_part(
             if fmt not in _TABLE_FORMATS:
                 raise ValueError(f"unknown column format {fmt!r}")
         payload["formats"] = list(formats)
+    if row_formats is not None:
+        if len(row_formats) != len(rows):
+            raise ValueError(
+                f"row_formats must have one entry per row ({len(rows)}), got {len(row_formats)}"
+            )
+        for fmt in row_formats:
+            if fmt not in _TABLE_FORMATS:
+                raise ValueError(f"unknown row format {fmt!r}")
+        payload["row_formats"] = list(row_formats)
     if title is not None:
         payload["title"] = title
     return {"kind": "table", "payload": payload}

@@ -49,3 +49,34 @@ def test_table_part_formats_length_mismatch_raises():
 def test_table_part_unknown_format_value_raises():
     with pytest.raises(ValueError):
         table_part(columns=["A"], rows=[], formats=["currency"])
+
+
+def test_table_part_accepts_points_format():
+    part = table_part(columns=["A"], rows=[], formats=["points"])
+
+    assert part["payload"]["formats"] == ["points"]
+
+
+def test_table_part_row_formats_order_and_copy():
+    row_formats = ["percent", None]
+    part = table_part(
+        columns=["A", "B"],
+        rows=[["x", 1], ["y", 2]],
+        formats=[None, None],
+        row_formats=row_formats,
+        title="T",
+    )
+    row_formats.append("integer")
+
+    assert list(part["payload"]) == ["columns", "rows", "formats", "row_formats", "title"]
+    assert part["payload"]["row_formats"] == ["percent", None]
+
+
+def test_table_part_row_formats_length_mismatch_raises():
+    with pytest.raises(ValueError):
+        table_part(columns=["A"], rows=[["x"], ["y"]], row_formats=["percent"])
+
+
+def test_table_part_unknown_row_format_raises():
+    with pytest.raises(ValueError):
+        table_part(columns=["A"], rows=[["x"]], row_formats=["currency"])

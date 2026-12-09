@@ -137,6 +137,21 @@ def column_format(metric: str) -> str | None:
     return "integer"
 
 
+def change_format(metric: str) -> str | None:
+    """The hint for a Change column: a WIN_RATE change is a difference of two
+    fractions, shown as percentage points; every other metric changes in the
+    unit of its own column."""
+    if metric == "WIN_RATE":
+        return "points"
+    return column_format(metric)
+
+
+def row_format(metric: str) -> str | None:
+    """The hint for a table ROW of ``metric`` (Metric | Value, share of
+    total): only WIN_RATE is a fraction; MARGIN is not and gets none."""
+    return "percent" if metric == "WIN_RATE" else None
+
+
 def _friendly_and_unit(entity_name: str, metric: str) -> tuple[str, str | None]:
     """The metric's display name and unit - see the module docstring."""
     if metric in _DISPLAY_OVERRIDES:
@@ -247,7 +262,8 @@ def _metric_table_parts(
     rows = [
         [_friendly_and_unit(spec.entity, m)[0], _round(m, result.values[m])] for m in spec.metrics
     ]
-    return [table_part(columns=["Metric", "Value"], rows=rows)], proof
+    row_formats = [row_format(m) for m in spec.metrics]
+    return [table_part(columns=["Metric", "Value"], rows=rows, row_formats=row_formats)], proof
 
 
 def format_parts(

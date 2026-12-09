@@ -39,6 +39,7 @@ from .format_parts import (
     _friendly_and_unit,
     _header_proof,
     _round,
+    change_format,
     column_format,
 )
 
@@ -113,7 +114,7 @@ def compare_breakdown_parts(
         if drivers is not None:
             columns.append("Driver")
         fmt = column_format(m)
-        formats = [None, fmt, fmt, fmt, None]
+        formats = [None, fmt, fmt, change_format(m), None]
         if drivers is not None:
             formats.append(None)
         rows = []
