@@ -1,8 +1,10 @@
 import { TABLE, TD, TD_NUM, TH, TR } from "../primitives/data-table";
 import type { PartProps, TablePayload } from "./registry";
 
-/** A percent column carries 0-1 fractions; strings and every other format fall
- * back to the default (thousands separators on integers, other numbers as-is). */
+/** "percent" is a 0-1 fraction printed as value*100 to 1dp with "%".
+ * "points" is a 0-1 fraction difference printed signed to 1dp with " pts", or
+ * "flat" when it rounds to zero. Strings, "integer", null and unknown formats
+ * get the default (thousands separators on integers, other numbers as-is). */
 function formatCell(cell: string | number, format: string | null | undefined): string | number {
   if (typeof cell !== "number") return cell;
   if (format === "percent") return `${(cell * 100).toFixed(1)}%`;

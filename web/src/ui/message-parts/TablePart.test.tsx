@@ -42,7 +42,7 @@ describe("TablePart number formatting", () => {
   });
 });
 
-type Fmt = "percent" | "integer" | null;
+type Fmt = "percent" | "integer" | "points" | null;
 
 function formatted(formats: unknown, cells: (string | number)[], title?: string) {
   return render(
