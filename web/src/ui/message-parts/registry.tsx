@@ -43,6 +43,9 @@ export interface ErrorPayload {
 export interface TablePayload {
   columns: string[];
   rows: (string | number)[][];
+  /** One entry per column; "percent" means a 0-1 fraction. Optional and additive. */
+  formats?: ("percent" | "integer" | null)[];
+  title?: string;
 }
 export interface ProofPayload {
   lines: string[];
