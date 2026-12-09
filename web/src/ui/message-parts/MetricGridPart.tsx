@@ -8,15 +8,19 @@ import type { MetricGridPayload, PartProps } from "./registry";
  * itself never carries. The unit (when present) is rendered in its own
  * element -- not fused into this string -- so the bare value stays queryable
  * on its own. */
-function formatValue(value: number | null): string {
+function formatValue(name: string, value: number | null): string {
   if (value === null) return "—"; // em dash
+  // WIN_RATE is a 0-1 fraction; the backend sends it with no unit, so the
+  // "%" here is the only one the card shows. MARGIN is not a fraction and
+  // stays a plain number.
+  if (name === "WIN_RATE") return `${(value * 100).toFixed(1)}%`;
   return value.toLocaleString("en-US");
 }
 
-function MetricValue({ value, unit }: { value: number | null; unit: string | null }) {
+function MetricValue({ name, value, unit }: { name: string; value: number | null; unit: string | null }) {
   return (
     <span className="flex items-baseline gap-1">
-      <span className="text-lg font-semibold tabular-nums">{formatValue(value)}</span>
+      <span className="text-lg font-semibold tabular-nums">{formatValue(name, value)}</span>
       {unit ? <span className="text-[12px] text-ink-muted">{unit}</span> : null}
     </span>
   );
@@ -34,13 +38,13 @@ export function MetricGridPart({ part }: PartProps) {
           <span className="block text-[12px] uppercase tracking-wide text-ink-muted">{metric.friendly}</span>
           <div className="mt-1 grid grid-cols-2 gap-4">
             <div className="flex flex-col">
-              <MetricValue value={metric.a} unit={metric.unit} />
+              <MetricValue name={metric.name} value={metric.a} unit={metric.unit} />
               <span className="text-[12px] text-ink-muted tabular-nums">
                 {periodLabel(periods.a.start, periods.a.end)}
               </span>
             </div>
             <div className="flex flex-col">
-              <MetricValue value={metric.b} unit={metric.unit} />
+              <MetricValue name={metric.name} value={metric.b} unit={metric.unit} />
               <span className="text-[12px] text-ink-muted tabular-nums">
                 {periodLabel(periods.b.start, periods.b.end)}
               </span>

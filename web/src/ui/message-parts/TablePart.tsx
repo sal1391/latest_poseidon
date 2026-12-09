@@ -24,7 +24,7 @@ export function TablePart({ part }: PartProps) {
             <tr key={rowIndex} className={TR}>
               {row.map((cell, cellIndex) => (
                 <td key={cellIndex} className={typeof cell === "number" ? TD_NUM : TD}>
-                  {cell}
+                  {typeof cell === "number" && Number.isInteger(cell) ? cell.toLocaleString("en-US") : cell}
                 </td>
               ))}
             </tr>
