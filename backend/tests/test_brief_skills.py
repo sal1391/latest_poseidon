@@ -270,13 +270,13 @@ def test_existing_customer_brief_metric_grid_and_table_content():
     assert volume == {"name": "VOLUME", "friendly": "Volume", "a": 1000, "b": 600, "unit": "tons"}
 
     table = result.parts[1]
-    assert table == {
-        "kind": "table",
-        "payload": {
-            "columns": ["Port", "Gross Profit"],
-            "rows": [["Singapore", 20000], ["Rotterdam", 10000]],
-        },
-    }
+    assert table["kind"] == "table"
+    payload = table["payload"]
+    assert payload["columns"] == ["Port", "Gross Profit"]
+    assert payload["rows"] == [["Singapore", 20000], ["Rotterdam", 10000]]
+    assert payload["formats"] == [None, "integer"]
+    # The caption's dates follow the wall clock (this test does not pin _today).
+    assert payload["title"].startswith("Top ports by gross profit, last 365 days (")
 
 
 def test_existing_customer_brief_rejects_a_january_1_anchor_as_a_structured_422(monkeypatch):

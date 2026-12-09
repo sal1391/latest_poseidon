@@ -24,17 +24,41 @@ def text_part(markdown: str) -> dict:
     return {"kind": "text", "payload": {"markdown": markdown}}
 
 
-def table_part(columns: list[str], rows: list[list]) -> dict:
+_TABLE_FORMATS = ("percent", "integer", None)
+
+
+def table_part(
+    columns: list[str],
+    rows: list[list],
+    *,
+    formats: list[str | None] | None = None,
+    title: str | None = None,
+) -> dict:
     """A tabular result — a breakdown, a top-N, a metric/value pair list.
 
     ``columns`` and ``rows`` are copied rather than referenced: a part is a
     value that has already been emitted, and a caller that keeps mutating the
     list it passed in must not be able to rewrite it after the fact.
+
+    ``formats`` and ``title`` are optional presentation hints, additive to the
+    frozen part contract: when given they ride after ``rows`` (``formats``
+    first), and when absent the payload is exactly ``{"columns", "rows"}``.
+    ``formats`` carries one entry per column, each ``"percent"``, ``"integer"``
+    or ``None`` (no opinion); any other shape raises ``ValueError``.
     """
-    return {
-        "kind": "table",
-        "payload": {"columns": list(columns), "rows": [list(row) for row in rows]},
-    }
+    payload: dict = {"columns": list(columns), "rows": [list(row) for row in rows]}
+    if formats is not None:
+        if len(formats) != len(columns):
+            raise ValueError(
+                f"formats must have one entry per column ({len(columns)}), got {len(formats)}"
+            )
+        for fmt in formats:
+            if fmt not in _TABLE_FORMATS:
+                raise ValueError(f"unknown column format {fmt!r}")
+        payload["formats"] = list(formats)
+    if title is not None:
+        payload["title"] = title
+    return {"kind": "table", "payload": payload}
 
 
 def metric_grid_part(periods: dict, metrics: list[dict]) -> dict:

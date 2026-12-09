@@ -40,6 +40,7 @@ from .format_parts import (
     _header_proof,
     _order_proof,
     _round,
+    column_format,
 )
 
 BUCKET_HEADERS = {"MONTH": "Month", "QUARTER": "Quarter", "YEAR": "Year"}
@@ -138,6 +139,8 @@ def frame_breakdown_parts(
     headers += [_dimension_friendly(spec.entity, c) for c in key_cols]
     headers += [_friendly_and_unit(spec.entity, m)[0] for m in shown]
 
+    formats = [None] * (len(headers) - len(shown)) + [column_format(m) for m in shown]
+
     rows = []
     for r in kept:
         cells: list = []
@@ -148,7 +151,7 @@ def frame_breakdown_parts(
         rows.append(cells)
 
     proof.append(f"Rows: {len(rows)}")
-    return [table_part(columns=headers, rows=rows)], proof
+    return [table_part(columns=headers, rows=rows, formats=formats)], proof
 
 
 def _period_ratios(

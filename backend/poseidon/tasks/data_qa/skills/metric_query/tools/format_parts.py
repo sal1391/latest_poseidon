@@ -126,6 +126,17 @@ def _round(metric: str, value: float | None) -> float | int | None:
     return round(value)
 
 
+def column_format(metric: str) -> str | None:
+    """The display hint a table column of ``metric`` carries: WIN_RATE is a
+    0-1 fraction shown as a percent, MARGIN is not a fraction and gets no
+    hint, every other metric is a whole number."""
+    if metric == "WIN_RATE":
+        return "percent"
+    if metric == "MARGIN":
+        return None
+    return "integer"
+
+
 def _friendly_and_unit(entity_name: str, metric: str) -> tuple[str, str | None]:
     """The metric's display name and unit - see the module docstring."""
     if metric in _DISPLAY_OVERRIDES:
@@ -198,7 +209,8 @@ def _breakdown_parts(
     columns += [_friendly_and_unit(spec.entity, m)[0] for m in spec.metrics]
     rows = [[row.key, *(_round(m, row.values[m]) for m in spec.metrics)] for row in result.rows]
     proof.append(f"Rows: {len(result.rows)}")
-    return [table_part(columns=columns, rows=rows)], proof
+    formats = [None, *(column_format(m) for m in spec.metrics)]
+    return [table_part(columns=columns, rows=rows, formats=formats)], proof
 
 
 def _metric_grid_parts(
