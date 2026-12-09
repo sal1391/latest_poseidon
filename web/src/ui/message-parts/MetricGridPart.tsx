@@ -1,3 +1,4 @@
+import { periodLabel } from "../format/period";
 import type { MetricGridPayload, PartProps } from "./registry";
 
 /** One metric's value for one compared period, formatted for display.
@@ -35,13 +36,13 @@ export function MetricGridPart({ part }: PartProps) {
             <div className="flex flex-col">
               <MetricValue value={metric.a} unit={metric.unit} />
               <span className="text-[12px] text-ink-muted tabular-nums">
-                {periods.a.start} - {periods.a.end}
+                {periodLabel(periods.a.start, periods.a.end)}
               </span>
             </div>
             <div className="flex flex-col">
               <MetricValue value={metric.b} unit={metric.unit} />
               <span className="text-[12px] text-ink-muted tabular-nums">
-                {periods.b.start} - {periods.b.end}
+                {periodLabel(periods.b.start, periods.b.end)}
               </span>
             </div>
           </div>
