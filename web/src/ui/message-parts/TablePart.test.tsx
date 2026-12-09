@@ -99,6 +99,62 @@ describe("TablePart formats", () => {
   });
 });
 
+function multi(payload: Record<string, unknown>) {
+  return render(<PartRenderer part={{ kind: "table", payload } as never} />);
+}
+
+describe("TablePart points and row formats", () => {
+  it("renders a points column signed, with flat for zero", () => {
+    formatted(["points", "points", "points", "points", "points"], [0.04, -0.02, 0, 0.0004, -0.0004]);
+    expect(screen.getByText("+4.0 pts").className).toContain("text-right");
+    expect(screen.getByText("-2.0 pts")).toBeTruthy();
+    expect(screen.getAllByText("flat")).toHaveLength(3);
+  });
+
+  it("applies a row hint when the column has none", () => {
+    multi({
+      columns: ["Metric", "Value"],
+      rows: [
+        ["Gross Profit", 204000],
+        ["Win Rate", 0.46],
+        ["Margin", 98.77],
+      ],
+      row_formats: [null, "percent", null],
+    });
+    expect(screen.getByText("204,000")).toBeTruthy();
+    expect(screen.getByText("46.0%")).toBeTruthy();
+    expect(screen.getByText("98.77")).toBeTruthy();
+  });
+
+  it("a non-null column hint beats the row hint; a null one falls through", () => {
+    multi({
+      columns: ["A", "B"],
+      rows: [[0.5, 0.25]],
+      formats: ["integer", null],
+      row_formats: ["percent"],
+    });
+    expect(screen.getByText("0.5")).toBeTruthy();
+    expect(screen.getByText("25.0%")).toBeTruthy();
+  });
+
+  it("share-of-total Win Rate row keeps n/a as text", () => {
+    multi({
+      columns: ["Metric", "A", "B", "C"],
+      rows: [["Win Rate", 0.5, 0.4, "n/a"]],
+      row_formats: ["percent"],
+    });
+    expect(screen.getByText("50.0%")).toBeTruthy();
+    expect(screen.getByText("40.0%")).toBeTruthy();
+    expect(screen.getByText("n/a").className).not.toContain("text-right");
+  });
+
+  it("ignores row_formats when absent or short", () => {
+    multi({ columns: ["A"], rows: [[0.5], [0.25]], row_formats: ["percent"] });
+    expect(screen.getByText("50.0%")).toBeTruthy();
+    expect(screen.getByText("0.25")).toBeTruthy();
+  });
+});
+
 describe("TablePart title", () => {
   it("renders the title as a muted caption", () => {
     const { container } = formatted(undefined, [1], "Top ports by gross profit");

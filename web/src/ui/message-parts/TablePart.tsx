@@ -6,6 +6,11 @@ import type { PartProps, TablePayload } from "./registry";
 function formatCell(cell: string | number, format: string | null | undefined): string | number {
   if (typeof cell !== "number") return cell;
   if (format === "percent") return `${(cell * 100).toFixed(1)}%`;
+  if (format === "points") {
+    const s = (cell * 100).toFixed(1);
+    if (s === "0.0" || s === "-0.0") return "flat";
+    return `${cell > 0 ? "+" : ""}${s} pts`;
+  }
   return Number.isInteger(cell) ? cell.toLocaleString("en-US") : cell;
 }
 
@@ -14,7 +19,7 @@ function formatCell(cell: string | number, format: string | null | undefined): s
  * tabular figures so a column of amounts lines up on its decimal point,
  * rows lifting to the raised surface on hover (spec 4). */
 export function TablePart({ part }: PartProps) {
-  const { columns, rows, formats, title } = part.payload as TablePayload;
+  const { columns, rows, formats, row_formats, title } = part.payload as TablePayload;
   return (
     <div className="overflow-x-auto">
       <table className={TABLE}>
@@ -33,7 +38,7 @@ export function TablePart({ part }: PartProps) {
             <tr key={rowIndex} className={TR}>
               {row.map((cell, cellIndex) => (
                 <td key={cellIndex} className={typeof cell === "number" ? TD_NUM : TD}>
-                  {formatCell(cell, formats?.[cellIndex])}
+                  {formatCell(cell, formats?.[cellIndex] ?? row_formats?.[rowIndex])}
                 </td>
               ))}
             </tr>
