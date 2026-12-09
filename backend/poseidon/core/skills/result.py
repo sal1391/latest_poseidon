@@ -45,8 +45,9 @@ def table_part(
     additive to the frozen part contract: when given they ride after ``rows``
     in that order, and when absent the payload is exactly ``{"columns",
     "rows"}``. ``formats`` carries one entry per column and ``row_formats`` one
-    entry per row (a row hint overrides the column hint for that row, for
-    tables like Metric | Value whose rows are different metrics). Each entry is
+    entry per row, for tables like Metric | Value whose rows are different
+    metrics. A cell uses ``formats[col]`` when it is non-null, otherwise
+    ``row_formats[row]``, otherwise the default. Each entry is
     ``"percent"`` (a 0-1 fraction shown as a percent), ``"integer"``,
     ``"points"`` (a 0-1 fraction difference shown as percentage points) or
     ``None`` (no opinion); any other shape raises ``ValueError``.
