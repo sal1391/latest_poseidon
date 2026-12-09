@@ -160,3 +160,21 @@ PR bodies were drafted in the session scratchpad; regenerate from the "outcome" 
 - The compose `migrate` service's in-container `npm ci` fails on the corporate TLS proxy ("unable to get local issuer
   certificate"); migrating from the host works.
 - Untracked scratch files from an implementer sit at the `.superpowers/` root (not committed); safe to delete.
+
+## Carlos's rulings on the morning list (2026-12-09)
+1. WIN_RATE precision: keep 1dp ("46.0%"). No change.
+2. Compare-table Change column for WIN_RATE: show points ("+4.0 pts"), as the report does. Done in PR 3.
+3. Row-oriented tables (Metric | Value, share-of-total) print WIN_RATE as a percent. Done in PR 3. Report lookup
+   already copied the report's display strings ("46.0%", "+4.0 pts"); PR 3 pins that with a test only.
+4. Header alignment (TH vs TH_NUM): a later UI polish pass, not PR 3.
+
+## PR 3 outcome (2026-12-09)
+Plan `docs/superpowers/plans/2026-12-09-output-formatting-pr3.md`, design
+`docs/superpowers/specs/2026-12-09-output-formatting-pr3-design.md`. Branch `fix/output-formatting-3`.
+Shape (Carlos's picks): a new `"points"` table format (0-1 fraction difference; the web prints "+4.0 pts",
+"-2.0 pts", "flat"), and an optional per-row `row_formats` list (Win Rate rows "percent", others null). Column hint
+wins when non-null. Both are additive, and `contracts/turns` is unchanged.
+Commits: 0b9a8a0 backend hints and the report-lookup pin, ea1ede8 docstring precedence fix, a69a0a1 web TablePart,
+plus the docs commit. Gates: offline 2508/14/153, ruff clean, contracts 9 (unchanged), pg 368/0, web 276/15, tsc
+clean. Live check: real backend payloads rendered by the real TablePart inside the running Next app. Pre-existing, not changed: whole-number
+cells in the relative "%" / "Share %" columns print "0" / "20" rather than "0.0" / "20.0" (JS cannot tell 20.0 from 20).
