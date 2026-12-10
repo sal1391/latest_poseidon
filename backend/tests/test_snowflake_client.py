@@ -189,14 +189,14 @@ def test_runs_builder_sql_verbatim_for_each_call(monkeypatch):
     make_client(settings, fake).list_dimension_values(ENTITY, "LOC_NM")
     assert fake.fetchmany_sizes == [200]
 
-    # snapshot() issues no SQL of its own here (Task 4 adds drift detection);
-    # it yields a client whose calls run the same builder SQL.
+    # snapshot() runs the same builder SQL; on this empty entity the drift
+    # fingerprint is the period-range statement alone, taken before and after.
     fake = FakeConnect()
     client = make_client(settings, fake)
     with client.snapshot() as snap:
         snap.available_periods(ENTITY)
     sql, params = qb.build_period_range_query(ENTITY, d, scope_value=None)
-    assert fake.executed == [(sql, params or None)]
+    assert fake.executed == [(sql, params or None)] * 3
 
 
 def test_connects_once_across_calls(monkeypatch):
@@ -517,3 +517,83 @@ def test_module_import_does_not_import_connector():
         [sys.executable, "-B", "-c", code], cwd=backend, env=env, capture_output=True, text=True
     )
     assert result.returncode == 0, result.stderr
+
+
+# -- snapshot drift (spec 6.3-6.4) -------------------------------------------
+
+_FP_RANGE = (date(2026, 1, 1), date(2026, 4, 30))
+
+
+class FingerprintConnect(FakeConnect):
+    """Answers period-range SQL with a fixed range and metric SQL from a script
+    (one ``(VOLUME, GP, NUM_WON, NUM_INQUIRIES)`` tuple per metric statement)."""
+
+    def __init__(self, metric_rows) -> None:
+        super().__init__()
+        self._script = list(metric_rows)
+
+    @property
+    def rows(self):
+        sql = self.executed[-1][0]
+        if "MIN(" in sql:
+            return [_FP_RANGE]
+        if "SUM(" in sql:
+            return [self._script.pop(0)]
+        return [(date(2026, 4, 1),)]  # a months query
+
+    @rows.setter
+    def rows(self, _value):
+        pass
+
+
+def test_snapshot_no_drift_when_unchanged(monkeypatch):
+    fake = FingerprintConnect([(1.0, 2.0, 3.0, 4.0), (1.0, 2.0, 3.0, 4.0)])
+    client = make_client(make_settings(monkeypatch), fake)
+    with client.snapshot() as snap:
+        snap.list_months(ENTITY, {})
+    # fingerprint before (range + metrics) and again after: four statements
+    # beyond the block's own list_months
+    assert len(fake.executed) == 5
+
+
+def test_snapshot_raises_drift_when_fingerprint_changes(monkeypatch):
+    from poseidon.core.data.client import SnapshotDrift
+
+    fake = FingerprintConnect([(1.0, 2.0, 3.0, 4.0), (9.0, 2.0, 3.0, 4.0)])
+    client = make_client(make_settings(monkeypatch), fake)
+    with pytest.raises(SnapshotDrift, match=f"{ENTITY} changed during the snapshot"):
+        with client.snapshot() as snap:
+            snap.list_months(ENTITY, {})
+
+
+def test_snapshot_fingerprint_window_is_inclusive_end_plus_one_day(monkeypatch):
+    fake = FingerprintConnect([(1.0, 2.0, 3.0, 4.0), (1.0, 2.0, 3.0, 4.0)])
+    client = make_client(make_settings(monkeypatch), fake)
+    with client.snapshot() as snap:
+        snap.list_months(ENTITY, {})
+    spec = MetricQuerySpec(
+        entity=ENTITY,
+        metrics=("VOLUME", "GP", "NUM_WON", "NUM_INQUIRIES"),
+        period=PeriodWindow(date(2026, 1, 1), date(2026, 5, 1)),
+    )
+    sql, params = qb.build_metric_query(spec, "snowflake")
+    assert (sql, params or None) in fake.executed
+
+
+def test_snapshot_fingerprints_only_touched_entities(monkeypatch):
+    fake = FakeConnect()
+    client = make_client(make_settings(monkeypatch), fake)
+    with client.snapshot():
+        pass
+    assert fake.executed == []
+    assert fake.calls == []  # never even connected
+
+
+def test_snapshot_does_not_fingerprint_after_a_failing_block(monkeypatch):
+    fake = FingerprintConnect([(1.0, 2.0, 3.0, 4.0)])
+    client = make_client(make_settings(monkeypatch), fake)
+    with pytest.raises(ValueError, match="boom"):
+        with client.snapshot() as snap:
+            snap.list_months(ENTITY, {})
+            raise ValueError("boom")
+    assert len(fake.executed) == 3  # fingerprint (2) + list_months, no second fingerprint

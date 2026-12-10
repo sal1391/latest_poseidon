@@ -44,8 +44,8 @@ import logging
 import re
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
-from datetime import date
+from contextlib import AbstractContextManager, contextmanager
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -59,15 +59,23 @@ from .client import (
     FrameResult,
     MetricResult,
     PeriodRange,
+    SnapshotDrift,
     SnowflakeDataError,
 )
-from .specs import BreakdownQuerySpec, FrameQuerySpec, MetricQuerySpec
+from .specs import BreakdownQuerySpec, FrameQuerySpec, MetricQuerySpec, PeriodWindow
 
 logger = logging.getLogger(__name__)
 
 DIALECT = "snowflake"
 LOGIN_TIMEOUT_SECONDS = 30
 QUERY_TAG = "poseidon"
+
+# Snowflake has no REPEATABLE READ, so ``snapshot()`` detects drift instead
+# (spec 6.3): per entity a block touches, the available period range plus the
+# totals of these metrics over the whole range, compared before and after.
+FINGERPRINTS: dict[str, tuple[str, ...]] = {
+    "MARINE_SALES_PLANNING_V": ("VOLUME", "GP", "NUM_WON", "NUM_INQUIRIES"),
+}
 
 # SPCS mounts a fresh OAuth token here and rotates it; read on every connect.
 # A module constant so tests can point it at a tmp file.
@@ -346,8 +354,78 @@ class SnowflakeDataClient:
     def run_frame_query(self, spec: FrameQuerySpec) -> FrameResult:
         return _shaping.run_frame_query(self._fetch, DIALECT, spec)
 
+    def fingerprint(self, entity: str) -> tuple[PeriodRange, MetricResult | None]:
+        """The entity's drift fingerprint, from this client's own public calls
+        (builder SQL only): its period range and, when it holds rows, the
+        FINGERPRINTS metrics over ``[start, end + 1 day)`` (``PeriodRange.end``
+        is inclusive), no filters."""
+        periods = self.available_periods(entity)
+        if periods.start is None or periods.end is None:
+            return periods, None
+        window = PeriodWindow(periods.start, periods.end + timedelta(days=1))
+        spec = MetricQuerySpec(entity=entity, metrics=FINGERPRINTS[entity], period=window)
+        return periods, self.run_metric_query(spec)
+
     @contextmanager
     def snapshot(self) -> Iterator[DataClient]:
-        """Yields this client. Snowflake statements need no shared transaction
-        (spec 6.4); the drift check around a snapshot arrives separately."""
-        yield self
+        """Yields a recording wrapper over this client. Snowflake statements
+        need no shared transaction (spec 6.4), but the data may change between
+        them: the first call naming a FINGERPRINTS entity fingerprints it, and
+        on a clean exit it is fingerprinted again; a difference raises
+        ``SnapshotDrift``. A block that raises skips the comparison."""
+        recorder = _RecordingSnapshot(self)
+        yield recorder
+        for entity, before in recorder.fingerprints.items():
+            if self.fingerprint(entity) != before:
+                raise SnapshotDrift(f"{entity} changed during the snapshot")
+
+
+class _RecordingSnapshot:
+    """``DataClient`` view over a ``SnowflakeDataClient`` that takes each
+    FINGERPRINTS entity's fingerprint just before the first call naming it."""
+
+    def __init__(self, client: SnowflakeDataClient) -> None:
+        self._client = client
+        self.fingerprints: dict[str, tuple[PeriodRange, MetricResult | None]] = {}
+
+    def _touch(self, entity: str) -> None:
+        if entity in FINGERPRINTS and entity not in self.fingerprints:
+            self.fingerprints[entity] = self._client.fingerprint(entity)
+
+    def list_dimension_values(
+        self,
+        entity: str,
+        column: str,
+        search: str | None = None,
+        scope_value: str | None = None,
+    ) -> list[str]:
+        self._touch(entity)
+        return self._client.list_dimension_values(entity, column, search, scope_value)
+
+    def available_periods(self, entity: str, scope_value: str | None = None) -> PeriodRange:
+        self._touch(entity)
+        return self._client.available_periods(entity, scope_value)
+
+    def run_metric_query(self, spec: MetricQuerySpec) -> MetricResult:
+        self._touch(spec.entity)
+        return self._client.run_metric_query(spec)
+
+    def run_breakdown_query(self, spec: BreakdownQuerySpec) -> BreakdownResult:
+        self._touch(spec.entity)
+        return self._client.run_breakdown_query(spec)
+
+    def list_months(
+        self,
+        entity: str,
+        filters: Mapping[str, tuple[str, ...]],
+        scope_value: str | None = None,
+    ) -> list[date]:
+        self._touch(entity)
+        return self._client.list_months(entity, filters, scope_value)
+
+    def run_frame_query(self, spec: FrameQuerySpec) -> FrameResult:
+        self._touch(spec.entity)
+        return self._client.run_frame_query(spec)
+
+    def snapshot(self) -> AbstractContextManager[DataClient]:
+        raise SnowflakeDataError("snapshots do not nest")
