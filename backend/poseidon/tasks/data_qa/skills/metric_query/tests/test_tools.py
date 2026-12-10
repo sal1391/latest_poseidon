@@ -50,6 +50,7 @@ from poseidon.tasks.data_qa.skills.metric_query.tools.compare_breakdown import (
 from poseidon.tasks.data_qa.skills.metric_query.tools.format_parts import (
     EMPTY_RESULT_PROOF,
     NO_DATA_TEXT,
+    _round,
     change_format,
     column_format,
     format_parts,
@@ -428,13 +429,14 @@ def test_format_parts_margin_and_win_rate_use_the_display_override():
     rule (kind == "sum" only) would already skip the column lookup and
     title-case their own name instead - _DISPLAY_OVERRIDES pins that same
     text explicitly rather than leaving it to coincide with the generic
-    fallback. Values still round to 2dp."""
+    fallback. Values round to 2dp
+    (MARGIN) and 3dp (WIN_RATE)."""
     spec = MetricQuerySpec(entity=SALES, metrics=("MARGIN", "WIN_RATE"), period=APRIL, filters={})
     result = MetricResult(entity=SALES, period=APRIL, values={"MARGIN": 50.037, "WIN_RATE": 0.612})
 
     parts, _ = format_parts(spec, result, SETTINGS)
 
-    assert parts[0]["payload"]["rows"] == [["Margin", 50.04], ["Win Rate", 0.61]]
+    assert parts[0]["payload"]["rows"] == [["Margin", 50.04], ["Win Rate", 0.612]]
 
 
 def test_format_parts_num_lost_and_num_inquiries_have_distinct_friendlies():
@@ -1314,7 +1316,7 @@ def test_breakdown_table_win_rate_column_is_percent():
     parts, _ = format_parts(spec, result, SETTINGS)
 
     assert parts[0]["payload"]["formats"] == [None, "percent", "integer"]
-    assert parts[0]["payload"]["rows"] == [["Northstar Lines", 0.46, 10]]
+    assert parts[0]["payload"]["rows"] == [["Northstar Lines", 0.457, 10]]
 
 
 def test_metric_value_table_has_no_formats():
@@ -1412,9 +1414,37 @@ def test_metric_value_table_row_formats_mark_win_rate_only():
     parts, _ = format_parts(spec, result, SETTINGS)
 
     payload = parts[0]["payload"]
-    assert payload["rows"] == [["Gross Profit", 204000], ["Win Rate", 0.46], ["Margin", 98.77]]
+    assert payload["rows"] == [["Gross Profit", 204000], ["Win Rate", 0.457], ["Margin", 98.77]]
     assert payload["row_formats"] == [None, "percent", None]
     assert "formats" not in payload
+
+
+def test_round_keeps_win_rate_at_three_places():
+    assert _round("WIN_RATE", 0.4567) == 0.457
+    assert _round("WIN_RATE", None) is None
+    assert _round("MARGIN", 98.766) == 98.77
+    assert _round("GP", 204000.4) == 204000
+
+
+def test_compare_breakdown_win_rate_sub_half_point_change_survives():
+    # 0.46 -> 0.4634 is +0.34 pt: at 2dp the Change cell was 0.0 ("flat").
+    spec_c = replace(_breakdown_spec(APRIL), metrics=("WIN_RATE",))
+    spec_p = replace(_breakdown_spec(PRIOR_APRIL), metrics=("WIN_RATE",))
+    prior = _result([BreakdownRow(key="A", values={"WIN_RATE": 0.46})])
+    current = _result([BreakdownRow(key="A", values={"WIN_RATE": 0.4634})])
+    parts, _ = compare_breakdown_parts(spec_c, current, spec_p, prior, SETTINGS, 5)
+    assert parts[0]["payload"]["rows"] == [["A", 0.46, 0.463, 0.003, 0.7]]
+
+
+def test_metric_grid_win_rate_keeps_three_places():
+    spec = replace(_METRIC_SPEC, metrics=("WIN_RATE",))
+    result = MetricResult(entity=SALES, period=APRIL, values={"WIN_RATE": 0.4634})
+    compare_result = MetricResult(entity=SALES, period=PRIOR_APRIL, values={"WIN_RATE": 0.4567})
+    parts, _ = format_parts(
+        spec, result, SETTINGS, compare_period=PRIOR_APRIL, compare_result=compare_result
+    )
+    (metric,) = parts[0]["payload"]["metrics"]
+    assert (metric["a"], metric["b"]) == (0.463, 0.457)
 
 
 def test_share_of_total_win_rate_row_is_percent_share_na():

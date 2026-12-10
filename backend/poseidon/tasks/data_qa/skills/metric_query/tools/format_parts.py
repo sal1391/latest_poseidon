@@ -36,8 +36,8 @@ other side is a real answer that must not be hidden.
 
 Rounding
 --------
-Every certified metric renders to 0 decimal places EXCEPT ``MARGIN`` and
-``WIN_RATE`` (2dp) - see :func:`_round`. ``round(x)`` with no second argument
+Every certified metric renders to 0 decimal places EXCEPT ``MARGIN`` (2dp)
+and ``WIN_RATE`` (3dp) - see :func:`_round`. ``round(x)`` with no second argument
 returns a Python ``int``, which is what keeps a whole-number cell from
 rendering as "1234.0" in a table row; ``None`` (SQL ``NULL`` - "no rows", not
 "zero") always passes through unchanged.
@@ -117,10 +117,13 @@ EMPTY_RESULT_PROOF = "Result: empty"
 
 
 def _round(metric: str, value: float | None) -> float | int | None:
-    """0dp for every metric except MARGIN/WIN_RATE (2dp); None passes
-    through (SQL NULL means "no rows", never "zero")."""
+    """WIN_RATE rounds to 3dp, MARGIN to 2dp, every other metric to 0dp. The
+    web prints WIN_RATE times 100 to 1dp, so it needs 3dp to show the tenth of
+    a point. None passes through (SQL NULL means "no rows", never "zero")."""
     if value is None:
         return None
+    if metric == "WIN_RATE":
+        return round(value, 3)
     if metric in _RATIO_METRICS:
         return round(value, 2)
     return round(value)
