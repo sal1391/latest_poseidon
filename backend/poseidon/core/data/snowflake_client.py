@@ -93,7 +93,13 @@ _AUTHENTICATORS = {
 #   becomes ``errno`` via ``client_api._convert_application_error``.
 # - 250002 ``ER_CONNECTION_IS_CLOSED`` (``_internal/errorcode.py``), raised by
 #   ``_internal/connection/decorators._raise_if_connection_closed``.
-_SESSION_EXPIRED = frozenset({390111, 390112, 250002})
+# - 390114, the server's "authentication token has expired": absent from the
+#   installed source, but the core passes the server's code through as errno
+#   (``client_api.py`` ``errno = vendor_code ...``). PENDING live verification.
+# A ``ReauthenticationRequest`` (``errors.py``: "the session cannot be renewed;
+# open a new connection") also reconnects, whatever its errno: see
+# ``_is_session_expired``.
+_SESSION_EXPIRED = frozenset({390111, 390112, 390114, 250002})
 
 # Copied from wfs_core/snowflake_client.py (the wfs execute_query guard).
 _FORBIDDEN_KEYWORDS = (
@@ -133,19 +139,28 @@ def assert_read_only(sql: str) -> None:
 def _resolve_token(settings: Settings) -> str:
     """The bearer token, resolved afresh on every call (never cached: the SPCS
     file rotates). SNOWFLAKE_TOKEN, else SNOWFLAKE_TOKEN_FILE, else (oauth
-    only) the SPCS session-token file."""
+    only) the SPCS session-token file. A SNOWFLAKE_TOKEN_FILE that is set but
+    unreadable raises, naming the path (never its contents), instead of
+    falling through to another source."""
     if settings.snowflake_token is not None:
         token = settings.snowflake_token.get_secret_value().strip()
         if token:
             return token
-    paths = [settings.snowflake_token_file] if settings.snowflake_token_file else []
-    if settings.snowflake_authenticator == "oauth":
-        paths.append(_SPCS_TOKEN_PATH)
-    for path in paths:
+    if settings.snowflake_token_file:
+        path = Path(settings.snowflake_token_file)
         try:
-            token = Path(path).read_text().strip()
+            token = path.read_text().strip()
+        except OSError as exc:
+            raise SnowflakeDataError(
+                f"cannot read SNOWFLAKE_TOKEN_FILE {path}: {exc.strerror or type(exc).__name__}"
+            ) from None
+        if token:
+            return token
+    if settings.snowflake_authenticator == "oauth":
+        try:
+            token = _SPCS_TOKEN_PATH.read_text().strip()
         except OSError:
-            continue
+            token = ""
         if token:
             return token
     raise SnowflakeDataError(_MISSING_TOKEN)
@@ -188,6 +203,18 @@ def _is_connector_error(exc: BaseException) -> bool:
     except ImportError:
         return False
     return isinstance(exc, Error)
+
+
+def _is_session_expired(exc: BaseException) -> bool:
+    """A connector error meaning "open a new connection": a known errno, or a
+    ``ReauthenticationRequest``, which 5.3.0 raises whenever the core flags
+    ``reauthentication_required`` regardless of errno
+    (``client_api._resolve_exception_class``: it "wins unconditionally")."""
+    if getattr(exc, "errno", None) in _SESSION_EXPIRED:
+        return True
+    from snowflake.connector.errors import ReauthenticationRequest  # lazy, error path only
+
+    return isinstance(exc, ReauthenticationRequest)
 
 
 class SnowflakeDataClient:
@@ -233,39 +260,58 @@ class SnowflakeDataClient:
         finally:
             cur.close()
 
+    def _attempt(self, sql: str, params: Sequence, limit: int | None) -> tuple[Any, Any]:
+        """``(rows, None)``, or ``(None, exc)`` for a connector error; anything
+        else propagates untouched."""
+        try:
+            return self._execute(sql, params, limit), None
+        except Exception as exc:
+            if not _is_connector_error(exc):
+                raise
+            return None, exc
+
     def _error(self, exc: Any) -> SnowflakeDataError:
+        """Scrubbed, unchained ``SnowflakeDataError`` from the connector's errno and
+        bare message (``raw_msg``; ``msg`` already embeds the code). A missing or
+        ``-1`` errno is left out rather than printed."""
         errno = getattr(exc, "errno", None)
-        message = f"snowflake error {errno}: {getattr(exc, 'msg', '')}"
+        if not isinstance(errno, int) or errno < 0:
+            errno = None
+        text = getattr(exc, "raw_msg", None) or getattr(exc, "msg", "") or ""
+        prefix = "snowflake error" if errno is None else f"snowflake error {errno}"
+        message = f"{prefix}: {text}"
         if self._token:
             message = message.replace(self._token, "***")
-        return SnowflakeDataError(message, errno=errno if isinstance(errno, int) else None)
+        err = SnowflakeDataError(message, errno=errno)
+        err.__cause__ = None
+        err.__context__ = None
+        err.__suppress_context__ = True
+        return err
 
     def _fetch(self, sql: str, params: Sequence, limit: int | None = None) -> list[tuple]:
         """Run one builder statement; the single funnel for all seven calls.
 
-        Connector errors are re-raised ``from None``: the original carries the
-        unscrubbed message, and a chained traceback would print it.
+        The ``SnowflakeDataError`` is raised OUTSIDE any ``except`` block, so
+        Python never links the unscrubbed connector error as its ``__context__``.
         """
         assert_read_only(sql)
         with span("db:query"):
             with self._lock:
-                try:
-                    return self._execute(sql, params, limit)
-                except Exception as exc:
-                    if not _is_connector_error(exc):
-                        raise
-                    if exc.errno not in _SESSION_EXPIRED:
-                        raise self._error(exc) from None
+                rows, exc = self._attempt(sql, params, limit)
+                if exc is None:
+                    return rows
+                if _is_session_expired(exc):
                     logger.warning(
-                        "snowflake session expired (errno %s); reconnecting once", exc.errno
+                        "snowflake session expired (errno %s); reconnecting once",
+                        getattr(exc, "errno", None),
                     )
                     self._close_locked()
-                try:
-                    return self._execute(sql, params, limit)
-                except Exception as exc:
-                    if not _is_connector_error(exc):
-                        raise
-                    raise self._error(exc) from None
+                    rows, exc = self._attempt(sql, params, limit)
+                    if exc is None:
+                        return rows
+                err = self._error(exc)
+                del exc
+            raise err
 
     # -- DataClient -------------------------------------------------------
 

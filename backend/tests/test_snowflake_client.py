@@ -318,6 +318,29 @@ def test_missing_token_message(monkeypatch, tmp_path):
         assert fake.calls == []
 
 
+def test_unreadable_token_file_names_the_path(monkeypatch, tmp_path):
+    """A SNOWFLAKE_TOKEN_FILE that is set but missing raises, naming the path; it
+    never falls through to the generic message or to the SPCS file."""
+    from poseidon.core.data import snowflake_client as sc
+    from poseidon.core.data.client import SnowflakeDataError
+
+    spcs = tmp_path / "spcs-token"
+    spcs.write_text(TOKEN + "-spcs\n")
+    monkeypatch.setattr(sc, "_SPCS_TOKEN_PATH", spcs)
+    missing = tmp_path / "no-such-token-file"
+    for authenticator in ("programmatic_access_token", "oauth"):
+        settings = make_settings(
+            monkeypatch, SNOWFLAKE_AUTHENTICATOR=authenticator, SNOWFLAKE_TOKEN_FILE=str(missing)
+        )
+        with pytest.raises(SnowflakeDataError) as excinfo:
+            sc.connect_kwargs(settings)
+        message = str(excinfo.value)
+        assert "SNOWFLAKE_TOKEN_FILE" in message
+        assert str(missing) in message
+        assert message != MISSING_TOKEN
+        assert TOKEN not in message
+
+
 # -- read-only guard ------------------------------------------------------
 
 REJECTED = ("DELETE FROM x", "SELECT 1; DROP TABLE x", "/* hi */ UPDATE x SET a=1")
@@ -379,9 +402,44 @@ def test_second_failure_raises_snowflake_data_error(monkeypatch):
     with pytest.raises(SnowflakeDataError) as excinfo:
         client.available_periods(ENTITY)
     assert excinfo.value.errno == 390112
-    assert "390112" in str(excinfo.value)
+    # Built from the bare connector text: the code appears once, not twice.
+    assert str(excinfo.value) == "snowflake error 390112: Session token expired"
     assert len(fake.calls) == 2  # reconnected once, never twice
     assert len(fake.executed) == 2
+
+
+def test_error_text_omits_a_missing_errno(monkeypatch):
+    from poseidon.core.data.client import SnowflakeDataError
+
+    fake = FakeConnect(failures=[connector_error(-1, "Driver communication error")])
+    client = make_client(make_settings(monkeypatch), fake)
+    with pytest.raises(SnowflakeDataError) as excinfo:
+        client.available_periods(ENTITY)
+    assert str(excinfo.value) == "snowflake error: Driver communication error"
+    assert excinfo.value.errno is None
+
+
+def test_reconnects_once_on_reauthentication_request(monkeypatch):
+    """5.3.0 marks a dead session by CLASS (ReauthenticationRequest "wins
+    unconditionally", client_api._resolve_exception_class), whatever errno the
+    server code gives it, so an errno outside _SESSION_EXPIRED must still reconnect."""
+    import warnings
+
+    from snowflake.connector.errors import ReauthenticationRequest
+
+    from poseidon.core.data import snowflake_client as sc
+
+    errno = 390199
+    assert errno not in sc._SESSION_EXPIRED
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the connector warns about this class's future base
+        reauth = ReauthenticationRequest(msg="Session cannot be renewed", errno=errno)
+    fake = FakeConnect(rows=[(Decimal("12.5"), Decimal("3"))], failures=[reauth])
+    client = make_client(make_settings(monkeypatch), fake)
+    result = client.run_metric_query(_metric_spec())
+    assert result.values == {"VOLUME": 12.5, "GP": 3.0}
+    assert len(fake.calls) == 2
+    assert fake.connections[0].closed
 
 
 def test_other_connector_error_is_not_retried(monkeypatch):
@@ -421,10 +479,24 @@ def test_token_never_in_error_text_or_logs(monkeypatch, caplog):
     with caplog.at_level(logging.DEBUG):
         with pytest.raises(SnowflakeDataError) as excinfo:
             client.available_periods(ENTITY)
-    text = "".join(traceback.format_exception(excinfo.value))
-    assert TOKEN not in str(excinfo.value)
+    err = excinfo.value
+    text = "".join(traceback.format_exception(err))
+    assert TOKEN not in str(err)
     assert TOKEN not in text
-    assert "***" in str(excinfo.value)
+    assert "***" in str(err)
+    # The unscrubbed original must not stay reachable from the raised error.
+    assert not hasattr(err, "cause")
+    seen, stack = [], [err]
+    while stack:
+        current = stack.pop()
+        seen.append(current)
+        for linked in (current.__cause__, current.__context__):
+            if linked is not None and linked not in seen:
+                stack.append(linked)
+    for linked in seen:
+        assert TOKEN not in str(linked)
+        assert TOKEN not in repr(getattr(linked, "__dict__", {}))
+    assert err.__cause__ is None and err.__context__ is None
     for record in caplog.records:
         assert TOKEN not in record.getMessage()
         assert TOKEN not in repr(record.__dict__)
