@@ -178,3 +178,10 @@ Commits: 0b9a8a0 backend hints and the report-lookup pin, ea1ede8 docstring prec
 plus the docs commit. Gates: offline 2508/14/153, ruff clean, contracts 9 (unchanged), pg 368/0, web 276/15, tsc
 clean. Live check: real backend payloads rendered by the real TablePart inside the running Next app. Pre-existing, not changed: whole-number
 cells in the relative "%" / "Share %" columns print "0" / "20" rather than "0.0" / "20.0" (JS cannot tell 20.0 from 20).
+
+## Follow-up: Win Rate precision (2026-12-10)
+The known limitation PR 3 shipped with (a Win Rate change under 0.5 pt read "flat") is resolved by
+`fix/win-rate-precision`: metric_query sends WIN_RATE at 3dp, so chat shows "46.3%" / "+0.3 pts" (D86). Carlos
+chose this over ruling 1's "keep 46.0%" once the cause (2dp rounding of the fraction, not the 1dp display) was clear.
+Plan `docs/superpowers/plans/2026-12-09-win-rate-precision.md`, design
+`docs/superpowers/specs/2026-12-09-win-rate-precision-design.md`.
