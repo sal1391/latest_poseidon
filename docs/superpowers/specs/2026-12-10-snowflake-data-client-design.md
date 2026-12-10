@@ -222,7 +222,7 @@ New fields, all optional, all read from environment variables:
   entity.
 - `reporting.monthly_performance` catches `SnapshotDrift` around its step-4 snapshot block and
   reruns that block once. A second drift returns `_fail(503, "data changed during the report",
-  ...)`. The exact user-facing words are Carlos's call; see §9.
+  ...)`. The user-facing words are fixed in §9.
 - `SyntheticDataClient.snapshot()` is unchanged and never raises `SnapshotDrift`.
 
 ### 6.5 Tests
@@ -368,7 +368,10 @@ The names of private helpers; the exact connector error codes treated as "sessio
 (from the connector docs, cited); the stub module shape; the CLI flags of the reconciliation
 script beyond `--out-dir`; the log wording.
 
-## 9. Open for Carlos
+## 9. Settled by Carlos (2026-12-10)
 
-- The words a user sees when the data changes twice during one report (§6.4). Proposed:
-  "The data changed while the report was being built. Try again in a minute."
+- The words a user sees when the data changes twice during one report (§6.4):
+  "The data changed while the report was being built. Try again in a minute." (accepted as proposed)
+- The legacy Vite chat path (`api/live_chat.py`) stays synthetic-only and keeps its guard; only
+  the product path (Next.js through `api/internal.py`) gets Snowflake.
+- The local live walkthrough runs as role `CDP_SF_MCA_SANDBOX` (the role that owns mom-comparison).
