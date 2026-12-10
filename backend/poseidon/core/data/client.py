@@ -67,6 +67,25 @@ class FrameResult:
     rows: list[FrameRow]
 
 
+class SnowflakeDataError(RuntimeError):
+    """A Snowflake statement or connection failed (``SnowflakeDataClient``).
+
+    ``errno`` is the Snowflake error code when the connector reported one,
+    else ``None`` (e.g. the read-only guard or a missing token). The message
+    never carries a token: the client builds it from the connector's errno and
+    message only, with the resolved token replaced by ``***``.
+    """
+
+    def __init__(self, message: str, errno: int | None = None) -> None:
+        super().__init__(message)
+        self.errno = errno
+
+
+class SnapshotDrift(RuntimeError):
+    """The Snowflake data changed under a ``snapshot()`` run (raised by the
+    snapshot drift check; see the Snowflake data client design, 6.4)."""
+
+
 class DataClient(Protocol):
     """The seven calls a skill makes against certified data.
 
