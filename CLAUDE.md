@@ -13,7 +13,7 @@ doc as current. Decisions taken in feature specs used to not propagate; that is 
 
 - **Python 3.14.4** in `backend/.venv` (`requires-python >=3.11`)
 - fastapi 0.140.13 · sqlalchemy 2.0.51 · pydantic 2.13.4 · pytest 9.1.1 · alembic (frozen; not run
-  at boot) · `psycopg[binary]` · weasyprint · boto3 · httpx · rapidfuzz · `PyJWT[crypto]`
+  at boot) · `psycopg[binary]` · weasyprint · boto3 · httpx · rapidfuzz · `PyJWT[crypto]` · `snowflake-connector-python 5.3.0`
 - **Node 24.14.1 / npm 11.13.0**
 - React 18.3.1 · Vite 8.1.1 · TypeScript ~6.0.2 · vitest 4.1.10 · zustand 5 · oxlint
 - Postgres 16 + pgvector · Alembic frozen at **0010** (history
@@ -39,7 +39,7 @@ doc as current. Decisions taken in feature specs used to not propagate; that is 
 # Offline Python suite -> 2511 passed, 14 skipped, 153 deselected (~145s)
 cd backend && env -u PERPLEXITY_API_KEY .venv/Scripts/python.exe -B -m pytest \
   -p no:cacheprovider \
-  -m 'not pg and not pdf and not router_live and not research_live'
+  -m 'not pg and not pdf and not router_live and not research_live and not snowflake_live'
 
 # Postgres-backed suite (needs the compose `db` service up; DATABASE_URL points at it, e.g.
 # postgresql+psycopg://poseidon:poseidon@localhost:5434/poseidon when the compose db is started with a port override; the tracked compose file maps 5432) -> 368 passed, 0 skipped
@@ -102,6 +102,9 @@ above *are* the gate.
   smokes when their variables are set; this shell has AWS credentials. A bare marker
   run is a paid Bedrock run. Always file-scope it: `-m router_live tests/test_llm_anthropic.py` (needs
   `ANTHROPIC_API_KEY`; expected pass line `3 passed`) or `-m router_live tests/test_llm_cortex.py` (needs `SNOWFLAKE_ACCOUNT_URL` and a token).
+- **`-m snowflake_live` is never bare and never runs unattended.** It signs in through a browser
+  unless a token is set. File-scope it:
+  `POSEIDON_SNOWFLAKE_LIVE=1 ... -m snowflake_live tests/test_snowflake_client_live.py`.
 - **`group_by` is a list now** (Phase 17 PR B). The dev router and the stub scripts may still send a
   string, which `Args` wraps.
 - **Always spell out `.venv/Scripts/python.exe`. Never a bare `python`.** A bare `python` resolves
@@ -113,7 +116,7 @@ above *are* the gate.
   **43 files** — a diff unrelated to any task, buried in the review.
 - **Never pipe pytest.** `pytest ... | tail` reports **exit code 0 on a failing run** — the pipe
   masks it. Redirect to a file and tail the file. This has masked a real failure here before.
-- **Always use the full marker exclusion** (`pg`, `pdf`, `router_live`, `research_live`)
+- **Always use the full marker exclusion** (`pg`, `pdf`, `router_live`, `research_live`, `snowflake_live`)
   and `env -u PERPLEXITY_API_KEY`. An incomplete exclusion has fired **real, paid Bedrock calls**.
 - **`POSEIDON_ENV_FILE: ""` in compose is deliberate** — it makes the backend read no dotenv, so a
   host `backend/.env` bind-mounted at `/app` cannot shadow compose's values.

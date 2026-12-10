@@ -59,8 +59,9 @@ def _build_ctx(request: Request) -> SkillContext | SkillResult:
     no adapter.
 
     ``SyntheticDataClient`` is cheap to build (a DSN string; it opens no
-    network connection until a query actually runs), so it is built fresh per
-    request and needs no pooling or caching at this phase.
+    network connection until a query actually runs), so it is built per
+    request. The Snowflake client holds a connection (and browser sign-in), so
+    the factory caches one per process instead.
     """
     settings = request.app.state.settings
     try:

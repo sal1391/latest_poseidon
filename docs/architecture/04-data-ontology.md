@@ -92,14 +92,29 @@ Adapters (selected by `DATA_BACKEND` env, decision D4):
 | Adapter | Engine | Use |
 |---------|--------|-----|
 | `SyntheticDataClient` | local Postgres schema `synthetic` (same instance as app data) | default for development, demos, CI, and all deterministic tests — standard local-development practice |
-| `SnowflakeDataClient` | **Snowflake** — the production data platform; the certified ontology entities are Snowflake views/tables (`SANDBOX.MCA.MARINE_SALES_PLANNING_V`, `W_MARINE_GL_SOURCE_AI`) | production; comes online at the user-testing phase (doc 08) |
+| `SnowflakeDataClient` | **Snowflake** — the production data platform; the certified ontology entities are Snowflake views/tables (`SANDBOX.MCA.MARINE_SALES_PLANNING_V`, `W_MARINE_GL_SOURCE_AI`) | production; online since D87 (`DATA_BACKEND=snowflake`) |
 
-`SnowflakeDataClient` follows the proven wfs_core session pattern: one `get_session()` whose
-connection strategy is keyed by `DEPLOY_MODE` (doc 07 §6) — password config locally, Secrets
-Manager on EC2, and inside SPCS the auto-mounted OAuth token read fresh from
-`/snowflake/session/token` on every connection. All execution passes a SELECT/WITH-only guard
-(the wfs `execute_query` rule) — the app's Snowflake role is read-only by construction and by
-grant.
+`SnowflakeDataClient` (D87) uses `snowflake-connector-python` with `pyformat` parameters and runs the
+builder's SQL verbatim. It holds one connection, opened on first use, and the factory caches one
+client per process. A lock is held per statement (execute plus fetch), never across a snapshot, so a
+report and a chat turn interleave one statement at a time. Sign-in is chosen by
+`SNOWFLAKE_AUTHENTICATOR`:
+
+- `externalbrowser` (the default, for local use): one browser sign-in per process.
+- `programmatic_access_token`: a token from `SNOWFLAKE_TOKEN`, else the file named by
+  `SNOWFLAKE_TOKEN_FILE`. The file is read on every connect, never cached.
+- `oauth`: the same token sources, then inside SPCS the auto-mounted token at
+  `/snowflake/session/token`, read fresh on every connect.
+
+On an expired session (or the connector's `ReauthenticationRequest`) the client reconnects once and
+retries the statement once. All execution passes a SELECT/WITH-only guard (the wfs `execute_query`
+rule) — the app's Snowflake role is read-only by construction and by grant.
+
+Snapshots on Snowflake (D54) do not share a transaction. `snapshot()` fingerprints
+`MARINE_SALES_PLANNING_V` (its available periods plus VOLUME, GP, NUM_WON and NUM_INQUIRIES over the
+whole range, builder SQL only) on first use and again on a clean exit. A difference raises
+`SnapshotDrift`; `monthly_performance` retries once, then answers 503 "The data changed while the
+report was being built. Try again in a minute."
 
 TM1 proved this dual-backend seam (`make_test_tools` vs `make_snowflake_tools`); the improvement
 here is that both adapters share one query builder, so there is no hand-synchronized logic pair.

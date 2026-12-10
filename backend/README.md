@@ -37,6 +37,37 @@ pip install -e ".[dev]"
 python -m uvicorn poseidon.api.app:create_app --factory --reload --port 8000
 ```
 
+## Run against Snowflake (host, not compose)
+
+Compose stays synthetic. To run the backend on the host against real Snowflake, set these in
+the shell (or `backend/.env`), then start uvicorn as above:
+
+```powershell
+$env:DATA_BACKEND = "snowflake"
+$env:SNOWFLAKE_ACCOUNT = "wfs.us-east-1"
+$env:SNOWFLAKE_WAREHOUSE = "MCA_WH"
+$env:SNOWFLAKE_ROLE = "CDP_SF_MCA_SANDBOX"
+$env:SNOWFLAKE_USER = "<your Snowflake login>"
+```
+
+- `SNOWFLAKE_AUTHENTICATOR`: `externalbrowser` (default; one browser sign-in per process),
+  `programmatic_access_token` or `oauth`.
+- `SNOWFLAKE_TOKEN` or `SNOWFLAKE_TOKEN_FILE`: the token for the last two. A token file is read on
+  every connect; a file that is set but unreadable is an error naming the path. With `oauth` and
+  neither set, `/snowflake/session/token` is read (SPCS).
+- `SNOWFLAKE_STATEMENT_TIMEOUT_SECONDS`: per-statement limit (default 120).
+- `SNOWFLAKE_HOST`: only for SPCS.
+- `DATA_BACKEND=snowflake` requires account, warehouse and (unless `oauth`) user.
+
+Only the Next.js product path uses Snowflake; the legacy Vite chat path stays synthetic-only.
+
+The live tests are opt-in and sign in through a browser unless a token is set. Never run them bare:
+
+```powershell
+$env:POSEIDON_SNOWFLAKE_LIVE = "1"
+.venv/Scripts/python.exe -B -m pytest -p no:cacheprovider -m snowflake_live tests/test_snowflake_client_live.py
+```
+
 ## Test
 
 ```bash
