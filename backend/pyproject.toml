@@ -27,6 +27,8 @@ dependencies = [
   # test suite's own anyio_backend fixture -- declared here too because a
   # RUNTIME import must not rest on another package's transitive pin.
   "anyio>=4",
+  # Phase 19 data client (D87): DATA_BACKEND=snowflake
+  "snowflake-connector-python>=5.3,<6",
 ]
 
 [project.optional-dependencies]
@@ -43,6 +45,7 @@ markers = [
   "pdf: requires weasyprint native libs (run in container)",
   "router_live: live LLM provider tests requiring credentials",
   "research_live: live Perplexity research tests requiring an API key",
+  "snowflake_live: live Snowflake data tests; need POSEIDON_SNOWFLAKE_LIVE=1 and a sign-in",
 ]
 
 [tool.ruff]
