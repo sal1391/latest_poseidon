@@ -89,7 +89,8 @@ from poseidon.core.data.specs import (
 from poseidon.core.ontology.loader import get_ontology
 from poseidon.core.skills.result import metric_grid_part, table_part, text_part
 
-# 2dp metrics: hardcoded because the rounding rule is about MAGNITUDE (a
+# Fractional-precision metrics (MARGIN 2dp, WIN_RATE 3dp, see _round):
+# hardcoded because the rounding rule is about MAGNITUDE (a
 # ratio's natural range is sub-100, where whole-number rounding would flatten
 # distinct values together), which has nothing to do with `kind` or
 # `depends_on` - unlike the friendly-name rule below, there is no more

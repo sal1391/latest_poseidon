@@ -429,8 +429,7 @@ def test_format_parts_margin_and_win_rate_use_the_display_override():
     rule (kind == "sum" only) would already skip the column lookup and
     title-case their own name instead - _DISPLAY_OVERRIDES pins that same
     text explicitly rather than leaving it to coincide with the generic
-    fallback. Values round to 2dp
-    (MARGIN) and 3dp (WIN_RATE)."""
+    fallback. Values round to 2dp (MARGIN) and 3dp (WIN_RATE)."""
     spec = MetricQuerySpec(entity=SALES, metrics=("MARGIN", "WIN_RATE"), period=APRIL, filters={})
     result = MetricResult(entity=SALES, period=APRIL, values={"MARGIN": 50.037, "WIN_RATE": 0.612})
 
