@@ -33,10 +33,10 @@ doc as current. Decisions taken in feature specs used to not propagate; that is 
 - **Cortex via the SQL `COMPLETE` function with emulated tools.** D40 chose the Cortex REST
   Messages endpoint with native tool calling.
 
-## Commands — verified 2026-12-09 (output formatting PR 3), copy-pasteable
+## Commands — verified 2026-12-10 (Win Rate precision PR), copy-pasteable
 
 ```bash
-# Offline Python suite -> 2508 passed, 14 skipped, 153 deselected (~85s)
+# Offline Python suite -> 2511 passed, 14 skipped, 153 deselected (~145s)
 cd backend && env -u PERPLEXITY_API_KEY .venv/Scripts/python.exe -B -m pytest \
   -p no:cacheprovider \
   -m 'not pg and not pdf and not router_live and not research_live'
@@ -78,16 +78,16 @@ cd web && npx drizzle-kit migrate      # reads DRIZZLE_DATABASE_URL
 # Fresh local database after the Phase 16 cutover: docker compose -f infra/docker-compose.yml down -v
 ```
 
-**Figures verified 2026-12-09 (output formatting PR 3), each run once, to its own file, never
-piped:** offline Python 2508 passed, 14 skipped, 153 deselected; `ruff check` clean;
+**Figures verified 2026-12-10 (Win Rate precision PR), each run once, to its own file, never
+piped:** offline Python 2511 passed, 14 skipped, 153 deselected; `ruff check` clean;
 `tests/contracts` 9 passed (nine dots in the `-q` output; `contracts/` unchanged; `git status --short contracts/` empty); pg suite 368 passed, 0
 skipped, run serially against the compose `db` service (host port 5434 when the compose db is started with a port override; the tracked compose file maps 5432).
 Drizzle has five migrations (0000-0004); the pg suite needs the compose `migrate` service to have run against the database it tests,
 AND the synthetic seed (`python -m poseidon.scripts.seed_synthetic`, which compose's backend runs on boot): on a migrated but
 unseeded database 18 pg tests fail with `relation "synthetic.marine_sales_planning_v" does not exist`.
 The `pdf`-marked tests run in the backend container: 2 passed (the brief PDF test and the
-monthly-performance render test); on 2026-12-09 they also passed on the host (output formatting PR 2; not re-run in PR 3, which touches no PDF path).
-Web `npm test` 276 passed, 15 skipped offline (verified 2026-12-09 (output formatting PR 3)), web `npx tsc --noEmit` clean, Vite frontend 171 passed in 18 files and `npm run lint` clean:
+monthly-performance render test); on 2026-12-09 they also passed on the host (output formatting PR 2; not re-run in PR 3 or the Win Rate precision PR, which touch no PDF path).
+Web `npm test` 276 passed, 15 skipped offline (verified 2026-12-09 (output formatting PR 3); not re-run in the Win Rate precision PR, which touches no web code), web `npx tsc --noEmit` clean, Vite frontend 171 passed in 18 files and `npm run lint` clean:
 the Vite figures carried from PR B, not re-run in PR C, the UI pass PRs, F1 or the MinIO removal (the Vite app is untouched by all of them). The web package defines no lint script,
 so there is no web lint figure.
 
