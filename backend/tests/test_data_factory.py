@@ -25,6 +25,13 @@ def test_synthetic_backend_builds_the_synthetic_client():
 
 def test_snowflake_backend_raises_before_any_client_exists():
     with pytest.raises(DataBackendUnavailable) as excinfo:
-        build_data_client(_settings(data_backend="snowflake"))
+        build_data_client(
+            _settings(
+                data_backend="snowflake",
+                snowflake_account="test-account",
+                snowflake_warehouse="TEST_WH",
+                snowflake_user="test-user",
+            )
+        )
     assert excinfo.value.backend == "snowflake"
     assert "snowflake" in str(excinfo.value)

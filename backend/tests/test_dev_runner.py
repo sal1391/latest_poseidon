@@ -149,7 +149,12 @@ async def test_non_synthetic_data_backend_returns_200_with_a_structured_501():
     runner must refuse with a structured 501 rather than crash building a
     client that doesn't exist, and — same "always 200" contract as every
     other dispatch failure — never as an HTTP-level error."""
-    app = _app(data_backend="snowflake")
+    app = _app(
+        data_backend="snowflake",
+        snowflake_account="test-account",
+        snowflake_warehouse="TEST_WH",
+        snowflake_user="test-user",
+    )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
         r = await client.post(

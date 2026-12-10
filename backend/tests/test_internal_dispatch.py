@@ -307,7 +307,12 @@ def test_dispatch_on_a_backend_without_an_adapter_is_a_501_problem():
     all, matching ``dev_runner``'s own "never build a client that doesn't
     exist" contract."""
     seen: list[object] = []
-    app = _app(data_backend="snowflake")
+    app = _app(
+        data_backend="snowflake",
+        snowflake_account="test-account",
+        snowflake_warehouse="TEST_WH",
+        snowflake_user="test-user",
+    )
     app.state.skill_registry = _registry_recording(seen)
     resp = TestClient(app, headers=_TOKEN_HEADERS).post(
         DISPATCH_PATH_TEMPLATE.format(skill_id=_PROBE_SKILL_ID),
