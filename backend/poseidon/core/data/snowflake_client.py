@@ -41,6 +41,7 @@ Connector facts, checked against the INSTALLED snowflake-connector-python 5.3.0
 """
 
 import logging
+import math
 import re
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -67,7 +68,7 @@ from .specs import BreakdownQuerySpec, FrameQuerySpec, MetricQuerySpec, PeriodWi
 logger = logging.getLogger(__name__)
 
 DIALECT = "snowflake"
-LOGIN_TIMEOUT_SECONDS = 30
+LOGIN_TIMEOUT_SECONDS = 120  # the connector default; a human SSO sign-in can take a while
 QUERY_TAG = "poseidon"
 
 # Snowflake has no REPEATABLE READ, so ``snapshot()`` detects drift instead
@@ -183,7 +184,8 @@ def connect_kwargs(settings: Settings) -> dict[str, Any]:
     }
     if authenticator != "oauth" and settings.snowflake_user:
         kwargs["user"] = settings.snowflake_user
-    if settings.snowflake_role:
+    # No role on an OAuth connection: it breaks the token (docs/architecture/07-infrastructure.md).
+    if authenticator != "oauth" and settings.snowflake_role:
         kwargs["role"] = settings.snowflake_role
     if settings.snowflake_host:
         kwargs["host"] = settings.snowflake_host
@@ -376,8 +378,33 @@ class SnowflakeDataClient:
         recorder = _RecordingSnapshot(self)
         yield recorder
         for entity, before in recorder.fingerprints.items():
-            if self.fingerprint(entity) != before:
+            if not _fingerprints_match(self.fingerprint(entity), before):
                 raise SnapshotDrift(f"{entity} changed during the snapshot")
+
+
+def _fingerprints_match(a: tuple, b: tuple) -> bool:
+    """Drift comparison of two ``fingerprint()`` results. The period ranges and
+    every non-float value compare exactly; each float compares with
+    ``math.isclose(rel_tol=1e-9)``, because Snowflake FLOAT SUMs are not
+    bit-stable across re-aggregation (parallel summation order varies)."""
+    range_a, metrics_a = a
+    range_b, metrics_b = b
+    if range_a != range_b:
+        return False
+    if metrics_a is None or metrics_b is None:
+        return metrics_a is None and metrics_b is None
+    if (metrics_a.entity, metrics_a.period) != (metrics_b.entity, metrics_b.period):
+        return False
+    if metrics_a.values.keys() != metrics_b.values.keys():
+        return False
+    for name, x in metrics_a.values.items():
+        y = metrics_b.values[name]
+        if isinstance(x, float) and isinstance(y, float):
+            if not math.isclose(x, y, rel_tol=1e-9, abs_tol=0.0):
+                return False
+        elif x != y:
+            return False
+    return True
 
 
 class _RecordingSnapshot:

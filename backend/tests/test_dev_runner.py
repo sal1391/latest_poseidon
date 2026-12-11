@@ -202,7 +202,7 @@ async def test_snowflake_data_backend_dispatches_to_the_factory_built_client(mon
         reset_data_client_cache()
     assert r.status_code == 200
     body = r.json()
-    assert body["error"] is None or body["error"]["status"] != 501
+    assert body["ok"] is True
     assert len(connects) == 1  # the fake connector was reached: the client was built and used
 
 

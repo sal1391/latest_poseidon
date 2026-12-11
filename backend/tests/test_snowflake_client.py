@@ -8,6 +8,7 @@ carries real ``SNOWFLAKE_*`` values that must never reach a test.
 """
 
 import logging
+import math
 import os
 import re
 import subprocess
@@ -230,7 +231,7 @@ def test_connect_kwargs_externalbrowser(monkeypatch):
         "warehouse": "MCA_WH",
         "role": "CDP_SF_MCA_SANDBOX",
         "authenticator": "externalbrowser",
-        "login_timeout": 30,
+        "login_timeout": 120,
         "client_session_keep_alive": True,
         "session_parameters": SESSION_PARAMS,
     }
@@ -255,23 +256,23 @@ def test_connect_kwargs_pat_and_oauth(monkeypatch, tmp_path):
         "host": host,
         "authenticator": "PROGRAMMATIC_ACCESS_TOKEN",
         "token": TOKEN,
-        "login_timeout": 30,
+        "login_timeout": 120,
         "client_session_keep_alive": True,
         "session_parameters": {"QUERY_TAG": "poseidon", "STATEMENT_TIMEOUT_IN_SECONDS": 45},
     }
 
-    # oauth never sends user, even when one is configured.
+    # oauth never sends user or role, even when configured (doc 07: the role must
+    # not be set on an OAuth connection or the token breaks).
     oauth = make_settings(
         monkeypatch, SNOWFLAKE_AUTHENTICATOR="oauth", SNOWFLAKE_TOKEN=TOKEN, SNOWFLAKE_HOST=host
     )
     assert sc.connect_kwargs(oauth) == {
         "account": "wfs.us-east-1",
         "warehouse": "MCA_WH",
-        "role": "CDP_SF_MCA_SANDBOX",
         "host": host,
         "authenticator": "OAUTH",
         "token": TOKEN,
-        "login_timeout": 30,
+        "login_timeout": 120,
         "client_session_keep_alive": True,
         "session_parameters": SESSION_PARAMS,
     }
@@ -284,6 +285,7 @@ def test_connect_kwargs_pat_and_oauth(monkeypatch, tmp_path):
     kwargs = sc.connect_kwargs(oauth_spcs)
     assert kwargs["token"] == TOKEN + "-spcs"
     assert "user" not in kwargs
+    assert "role" not in kwargs
 
 
 def test_token_file_read_fresh_on_each_connect(monkeypatch, tmp_path):
@@ -301,6 +303,21 @@ def test_token_file_read_fresh_on_each_connect(monkeypatch, tmp_path):
     client.close()  # force a reconnect
     client.available_periods(ENTITY)
     assert [call["token"] for call in fake.calls] == [TOKEN + "-1", TOKEN + "-2"]
+
+
+def test_token_takes_precedence_over_token_file(monkeypatch, tmp_path):
+    token_file = tmp_path / "t"
+    token_file.write_text("file-token-not-real\
+")
+    settings = make_settings(
+        monkeypatch,
+        SNOWFLAKE_AUTHENTICATOR="programmatic_access_token",
+        SNOWFLAKE_TOKEN=TOKEN,
+        SNOWFLAKE_TOKEN_FILE=str(token_file),
+    )
+    from poseidon.core.data.snowflake_client import connect_kwargs
+
+    assert connect_kwargs(settings)["token"] == TOKEN
 
 
 def test_missing_token_message(monkeypatch, tmp_path):
@@ -562,6 +579,27 @@ def test_snapshot_raises_drift_when_fingerprint_changes(monkeypatch):
     fake = FingerprintConnect([(1.0, 2.0, 3.0, 4.0), (9.0, 2.0, 3.0, 4.0)])
     client = make_client(make_settings(monkeypatch), fake)
     with pytest.raises(SnapshotDrift, match=f"{ENTITY} changed during the snapshot"):
+        with client.snapshot() as snap:
+            snap.list_months(ENTITY, {})
+
+
+def test_snapshot_ignores_one_ulp_float_difference(monkeypatch):
+    # FLOAT SUMs are not bit-stable across re-aggregation; one ulp is not drift.
+    bumped = math.nextafter(2.0, 3.0)
+    assert bumped != 2.0
+    fake = FingerprintConnect([(1.0, 2.0, 3.0, 4.0), (1.0, bumped, 3.0, 4.0)])
+    client = make_client(make_settings(monkeypatch), fake)
+    with client.snapshot() as snap:
+        snap.list_months(ENTITY, {})
+
+
+@pytest.mark.parametrize("after", [(1.000001, 2.0, 3.0, 4.0), (1.0, 2.0, 4.0, 4.0)])
+def test_snapshot_still_detects_a_real_change(monkeypatch, after):
+    from poseidon.core.data.client import SnapshotDrift
+
+    fake = FingerprintConnect([(1.0, 2.0, 3.0, 4.0), after])
+    client = make_client(make_settings(monkeypatch), fake)
+    with pytest.raises(SnapshotDrift):
         with client.snapshot() as snap:
             snap.list_months(ENTITY, {})
 
