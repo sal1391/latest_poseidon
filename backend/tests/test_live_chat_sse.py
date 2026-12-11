@@ -1307,7 +1307,7 @@ async def test_snowflake_data_backend_emits_one_structured_error_frame_and_never
     error_data = events[0][1]
     assert error_data["code"] == "backend not implemented"
     assert "data_backend='snowflake'" in error_data["message"]
-    assert "Phase 15" in error_data["message"]
+    assert "legacy Vite chat route" in error_data["message"]
 
 
 @pytest.mark.pg

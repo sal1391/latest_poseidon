@@ -1,6 +1,8 @@
 """Phase 16 Task 9: the internal turns route is the public send route with
 identity taken from the body (spec section 5.1). The proof is byte-level:
 the same scripted turn through both routes yields the same frame sequence.
+That property holds for data_backend=synthetic only: the Vite route sets
+synthetic_only=True and the internal route does not, so on snowflake they differ.
 
 Every helper this file drives the app with is IMPORTED from
 ``test_live_chat_sse.py`` rather than copied -- ``_live_app``/``_mock_app``
@@ -172,3 +174,46 @@ async def test_internal_and_public_routes_stream_the_same_frames(pg_database_url
         "token",
         "done",
     ]
+
+
+@pytest.mark.pg
+@pytest.mark.anyio
+async def test_internal_turns_on_snowflake_backend_reach_the_data_client(pg_database_url):  # noqa: F811
+    """The legacy Vite route's snowflake guard must NOT apply here: the
+    Next.js app reaches Snowflake through this route (``synthetic_only=False``).
+    The recording client on ``app_state`` stands in for the cached Snowflake
+    client; it must be called and no ``backend not implemented`` frame may
+    appear."""
+    data_client = FakeDataClient()
+    app = _live_app(
+        data_client=data_client,
+        writer=RecordingWriter(),
+        internal_token=_TOKEN,
+        data_backend="snowflake",
+        snowflake_account="test-account",
+        snowflake_warehouse="TEST_WH",
+        snowflake_user="test-user",
+        database_url=pg_database_url,
+    )
+    user = _dev_user("sf-internal")
+    identity = {"sub": f"dev|{user}", "roles": ["Poseidon:Sales"]}
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+        cid = await _create_conversation(client, _headers(user))
+        async with client.stream(
+            "POST",
+            _PATH.format(cid=cid),
+            json={"identity": identity, "text": _FLAGSHIP_TEXT},
+            headers=_HEADERS,
+        ) as resp:
+            assert resp.status_code == 200
+            lines = [line async for line in resp.aiter_lines()]
+    events = _parse(lines)
+
+    guard_frames = [
+        data
+        for name, data in events
+        if name == "error" and data.get("code") == "backend not implemented"
+    ]
+    assert not guard_frames
+    assert data_client.calls, "the internal turns route never reached the data client"

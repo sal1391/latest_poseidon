@@ -167,8 +167,12 @@ the old, orphaned value.
 
 **The snowflake guard.** ``dev_runner.py``'s own ``_build_ctx`` refuses
 ``data_backend != "synthetic"`` with a structured 501 BEFORE ever
-constructing a client to query with. ``send_message`` checks ``settings.
-data_backend`` first, before building the worker-thread/queue machinery and
+constructing a client to query with. The guard is scoped to the legacy
+Vite route only: ``stream_turn`` takes a required ``synthetic_only`` flag,
+``send_message`` (the Vite route) passes ``True`` and the Next.js internal
+turns route passes ``False``, so the Next.js chat reaches Snowflake through
+``app_state.data_client``. When the flag is set, ``stream_turn`` checks
+``settings.data_backend`` first, before building the worker-thread/queue machinery and
 before ``execute_turn`` (and therefore ``parse_turn``'s own ``data.list_
 dimension_values`` calls) could ever touch ``app_state.data_client`` at
 all -- mirroring dev_runner's exact guard condition and ``problem()`` shape
@@ -424,7 +428,8 @@ _INTERNAL_ERROR_DETAIL = "the turn failed unexpectedly " + _EM_DASH + " the erro
 
 # The snowflake guard: same title/condition dev_runner.py's own _build_ctx
 # uses for the identical misconfiguration -- see the module docstring's
-# "The snowflake guard".
+# "The snowflake guard". It applies only when stream_turn is called with
+# synthetic_only=True (the legacy Vite route).
 _SNOWFLAKE_GUARD_TITLE = "backend not implemented"
 _SYNTHETIC_DATA_BACKEND = "synthetic"
 
@@ -772,8 +777,9 @@ def list_skills(request: Request) -> list[dict[str, str]]:
 async def send_message(cid: str, body: SendBody, request: Request) -> StreamingResponse:
     """Drive one real chat turn through ``execute_turn`` and stream its SSE
     frames. See the module docstring for the thread+queue bridge, the
-    app-state objects read off ``request.app.state``, the snowflake guard,
-    the title-at-turn-one mechanism, and how each frame also gets folded
+    app-state objects read off ``request.app.state``, the snowflake guard
+    (this legacy Vite route passes ``synthetic_only=True``; the internal
+    turns route does not), the title-at-turn-one mechanism, and how each frame also gets folded
     into the transcript buffer -- all of which now live in
     :func:`stream_turn`, which this route is a four-argument adapter onto.
 
@@ -794,6 +800,7 @@ async def send_message(cid: str, body: SendBody, request: Request) -> StreamingR
         client_turn_key=body.client_turn_key,
         user=request.state.user,
         app_state=request.app.state,
+        synthetic_only=True,
     )
 
 
@@ -804,13 +811,15 @@ async def stream_turn(
     client_turn_key: str | None,
     user: UserContext,
     app_state,
+    synthetic_only: bool,
 ) -> StreamingResponse:
     """One chat turn as an SSE stream. Shared by the public route above and
     the internal route in ``api/internal.py`` (Phase 16 Task 9), so the two
     can never drift: identity is the ONLY thing that differs between them,
     and it arrives here as a parameter rather than being read off a
     ``Request``. See the module docstring for the thread+queue bridge, the
-    ``app_state`` objects read below, the snowflake guard, the
+    ``app_state`` objects read below, the snowflake guard (applied only
+    when ``synthetic_only`` is True, i.e. for the legacy Vite route), the
     title-at-turn-one mechanism, and how each frame also gets folded into
     the transcript buffer.
 
@@ -820,7 +829,8 @@ async def stream_turn(
     pair is what makes "the two routes run the same code" checkable rather
     than merely asserted. ``tests/test_internal_turns.py`` checks it the
     only way that really settles it -- by streaming the same scripted turn
-    through both routes and comparing the frames.
+    through both routes and comparing the frames (for ``data_backend=
+    synthetic`` only: ``synthetic_only`` is the one deliberate difference).
     """
     settings = app_state.settings
     registry: SkillRegistry = app_state.skill_registry
@@ -866,7 +876,7 @@ async def stream_turn(
     buffer = TurnTranscriptBuffer()
     assistant = buffer.start_assistant_message(message_id)
 
-    if settings.data_backend != _SYNTHETIC_DATA_BACKEND:
+    if synthetic_only and settings.data_backend != _SYNTHETIC_DATA_BACKEND:
         # Final-review wave, I-3: the SAME class of defect as the call above
         # -- _persist_assistant_message's own write_assistant_message call is
         # a second synchronous transaction reachable directly from this async
@@ -1143,8 +1153,9 @@ def _snowflake_guard_response(
             "problem": problem(
                 501,
                 _SNOWFLAKE_GUARD_TITLE,
-                f"data_backend={data_backend!r} has no adapter yet - the Snowflake client "
-                "arrives Phase 15; live chat only supports data_backend=synthetic today",
+                f"data_backend={data_backend!r} is not supported on the legacy Vite chat "
+                "route, which runs on synthetic data only; the Next.js app reaches "
+                "Snowflake through the internal turns route",
             )
         },
     )

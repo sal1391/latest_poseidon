@@ -374,4 +374,5 @@ script beyond `--out-dir`; the log wording.
   "The data changed while the report was being built. Try again in a minute." (accepted as proposed)
 - The legacy Vite chat path (`api/live_chat.py`) stays synthetic-only and keeps its guard; only
   the product path (Next.js through `api/internal.py`) gets Snowflake.
+  Clarified 2026-12-11: the Vite route and the Next.js internal turns route share `stream_turn`; the guard is a `synthetic_only` flag the Vite route sets, so the Next.js chat reaches Snowflake (Carlos chose this, option A).
 - The local live walkthrough runs as role `CDP_SF_MCA_SANDBOX` (the role that owns mom-comparison).
