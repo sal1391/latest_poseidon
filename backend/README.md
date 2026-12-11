@@ -12,9 +12,9 @@ the `poseidon` package name, e.g. doc path `backend/api/` = `backend/poseidon/ap
 
 `Settings` (`poseidon/core/config.py`) implements the Phase-0 subset of the
 environment contract in `docs/architecture/07-infrastructure.md` §6 — the
-variables Phase 0/1 actually reads. The rest arrive with the phases that own
-them: `SNOWFLAKE_*` with the Snowflake data backend (Phases 3/5),
-`LLM_PROVIDER_<ROLE>`/`LLM_MODEL_<ROLE>` with per-role model routing (Phase 13),
+variables Phase 0/1 actually reads, plus `DATA_BACKEND` and the `SNOWFLAKE_*`
+values that configure the Snowflake data client (doc 04 §3). The rest arrive with the phases that own
+them: `LLM_PROVIDER_<ROLE>`/`LLM_MODEL_<ROLE>` with per-role model routing (Phase 13),
 and `MEMORY_IDLE_MINUTES`/`MEMORY_MAX_ATTEMPTS`, `RETENTION_*`, `BACKUP_*` with
 the deploy phases. `extra="ignore"` means setting one early is harmless; it just
 has no effect until its phase lands.

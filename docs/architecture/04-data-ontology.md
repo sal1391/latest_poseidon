@@ -108,7 +108,8 @@ report and a chat turn interleave one statement at a time. Sign-in is chosen by
 
 On an expired session (or the connector's `ReauthenticationRequest`) the client reconnects once and
 retries the statement once. All execution passes a SELECT/WITH-only guard (the wfs `execute_query`
-rule) — the app's Snowflake role is read-only by construction and by grant.
+rule). In deployment the app's Snowflake role is read-only by construction and by grant; locally the
+walkthrough role is not read-only, so the SELECT-only guard (`assert_read_only`) is the barrier there.
 
 Snapshots on Snowflake (D54) do not share a transaction. `snapshot()` fingerprints
 `MARINE_SALES_PLANNING_V` (its available periods plus VOLUME, GP, NUM_WON and NUM_INQUIRIES over the
