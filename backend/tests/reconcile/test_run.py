@@ -536,6 +536,8 @@ def test_stdout_has_no_metric_values_or_key_values(env, capsys):
     code, _, _ = _cli(["--out-dir", str(env / "out")], world=World(mom_tweak=tweak))
     out = capsys.readouterr().out
     assert code == 1
+    # the detail path holds a timestamp that could contain "12345"; judge only what precedes it
+    out = out.split("detail in ")[0]
     assert SECRET_VOLUME not in out
     for fragment in ("12345", "2500.25", "800.5", "4300", "610.5", "999.9"):
         assert fragment not in out
@@ -588,3 +590,95 @@ def test_setup_errors_exit_2_with_one_line(env, monkeypatch, capsys, setup, expe
     assert len(captured.err.strip().splitlines()) == 1
     assert "SECRET-ACCOUNT-VALUE" not in captured.err + captured.out
     assert not client.closed
+
+
+# -- errors after setup (R20) -------------------------------------------------------------------
+
+LEAK = "98765.4321"
+
+
+class _RaisingAdapter(FakeAdapter):
+    def sql(self, q):
+        raise RuntimeError(f"SQL compilation error near {LEAK} in: {q[:20]}")
+
+
+def _run_error_cli(env, adapter=None, mom=None):
+    world = World()
+    client = FakeClient(world)
+    adapter = adapter or FakeAdapter(world)
+    code = run.cli(
+        ["--out-dir", str(env / "out")],
+        settings_factory=lambda: SimpleNamespace(data_backend="snowflake"),
+        client_factory=lambda s: client,
+        adapter_factory=lambda s: adapter,
+        mom_loader=lambda path: mom or _mom(),
+        today=TODAY,
+    )
+    return code, client, adapter
+
+
+def test_adapter_error_exits_2_value_safe_with_error_file(env, capsys):
+    code, client, adapter = _run_error_cli(env, adapter=_RaisingAdapter(World()))
+    captured = capsys.readouterr()
+    assert code == 2
+    assert LEAK not in captured.out + captured.err
+    assert captured.err.startswith("RESULT: ERROR (RuntimeError, detail in ")
+    assert len(captured.err.strip().splitlines()) == 1
+    files = list((env / "out").glob("reconcile-error-*.txt"))
+    assert len(files) == 1
+    assert re.fullmatch(r"reconcile-error-\d{8}-\d{6}\.txt", files[0].name)
+    assert LEAK in files[0].read_text(encoding="utf-8")
+    assert str(files[0]) in captured.err
+    assert client.closed
+
+
+def test_error_line_carries_errno_when_present(env, capsys):
+    class WithErrno(RuntimeError):
+        errno = 2003
+
+    class Boom(FakeAdapter):
+        def sql(self, q):
+            raise WithErrno(LEAK)
+
+    code, _, _ = _run_error_cli(env, adapter=Boom(World()))
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "RESULT: ERROR (WithErrno errno 2003, detail in " in err
+    assert LEAK not in err
+
+
+def test_compute_kpis_keyerror_exits_2_value_safe(env, capsys):
+    def bad_kpis(a, b):
+        raise KeyError(LEAK)
+
+    mom = MomFunctions(
+        compute_kpis=bad_kpis, execute_query=lambda adapter, q: adapter.sql(q).to_pandas()
+    )
+    code, _, _ = _run_error_cli(env, mom=mom)
+    captured = capsys.readouterr()
+    assert code == 2
+    assert LEAK not in captured.out + captured.err
+    assert "RESULT: ERROR (KeyError, detail in " in captured.err
+    files = list((env / "out").glob("reconcile-error-*.txt"))
+    assert len(files) == 1 and LEAK in files[0].read_text(encoding="utf-8")
+
+
+# -- the real rendered SQL through the live guards ----------------------------------------------
+
+
+def test_every_grid_shape_of_rendered_sql_passes_both_guards():
+    from poseidon.core.data.snowflake_client import assert_read_only
+    from poseidon.scripts.reconcile.baseline import render_mom_sql
+    from poseidon.scripts.reconcile.loader import load_mom
+
+    fixture_guard = load_mom(FAKE_MOM_DIR).execute_query
+
+    session = FakeAdapter(World())
+    shapes = 0
+    for group_by in run.GROUPINGS:
+        for deal_types in (None, ("O'BRIEN & SONS",)):
+            sql = render_mom_sql(date(2026, 11, 1), group_by, deal_types)
+            assert_read_only(sql)
+            fixture_guard(session, sql)
+            shapes += 1
+    assert shapes == 12

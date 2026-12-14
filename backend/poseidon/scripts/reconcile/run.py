@@ -15,6 +15,7 @@ import csv
 import math
 import os
 import sys
+import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -25,7 +26,6 @@ from typing import Any
 from poseidon.core.data.client import PeriodRange
 from poseidon.core.data.snowflake_client import (
     SnowflakeDataClient,
-    SnowflakeDataError,
     _default_connect,
     assert_read_only,
     connect_kwargs,
@@ -380,6 +380,15 @@ def _write_detail(report: Report, out_dir: Path) -> Path:
     return path
 
 
+def _write_error(exc: BaseException, out_dir: Path) -> Path:
+    """Full message and traceback (may quote SQL or values) go to a file, never to a stream."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"reconcile-error-{datetime.now():%Y%m%d-%H%M%S}.txt"
+    text = "".join(traceback.format_exception(exc))
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def _print_summary(report: Report) -> None:
     rows = [(_LABELS.get(m, m), m) for m in SUMMARY_METRICS]
     rows += [(KPI_ROW, KPI_ROW), (DUP_ROW, DUP_ROW)]
@@ -442,8 +451,11 @@ def cli(
         print(f"cells: {len(cells)}")
         print("note: a browser sign-in tab may open (one per connection)")
         report = reconcile(client, mom, adapter, cells)
-    except (SnowflakeDataError, ValueError) as exc:
-        print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
+    except Exception as exc:  # R20: nothing after setup may escape as a traceback
+        detail = _write_error(exc, out_dir)
+        errno = getattr(exc, "errno", None)
+        suffix = "" if errno is None else f" errno {errno}"
+        print(f"RESULT: ERROR ({type(exc).__name__}{suffix}, detail in {detail})", file=sys.stderr)
         return 2
     finally:
         adapter.close()
