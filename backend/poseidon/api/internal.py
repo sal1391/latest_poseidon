@@ -10,8 +10,10 @@ turn and streams its SSE frames. The second is the PUBLIC chat-send route
 with its identity taken from the body -- not a re-implementation of it but
 the very same function, ``live_chat.stream_turn``, which the public route
 now also merely adapts onto. Everything below that seam (the thread+queue
-bridge, the snowflake guard, titles at turn one, persist-before-terminal-
-frame) therefore exists once.
+bridge, titles at turn one, persist-before-terminal-frame) therefore exists
+once. The snowflake guard is the exception: ``stream_turn`` applies it only
+when called with ``synthetic_only=True`` (the legacy Vite route); this route
+passes ``False`` so the Next.js chat reaches Snowflake.
 
 **Identity is passed explicitly and applied here.** app.py's identity
 middleware sets ``request.state.user`` on every request, but on THIS route
@@ -240,4 +242,5 @@ async def stream_conversation_turn(
         client_turn_key=body.client_turn_key,
         user=user,
         app_state=app_state,
+        synthetic_only=False,
     )

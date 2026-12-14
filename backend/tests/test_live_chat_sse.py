@@ -1290,6 +1290,9 @@ async def test_snowflake_data_backend_emits_one_structured_error_frame_and_never
         data_client=_ExplodingDataClient(),
         writer=RecordingWriter(),
         data_backend="snowflake",
+        snowflake_account="test-account",
+        snowflake_warehouse="TEST_WH",
+        snowflake_user="test-user",
         database_url=pg_database_url,
     )
     headers = _headers(_dev_user("sf-guard"))
@@ -1304,7 +1307,7 @@ async def test_snowflake_data_backend_emits_one_structured_error_frame_and_never
     error_data = events[0][1]
     assert error_data["code"] == "backend not implemented"
     assert "data_backend='snowflake'" in error_data["message"]
-    assert "Phase 15" in error_data["message"]
+    assert "legacy Vite chat route" in error_data["message"]
 
 
 @pytest.mark.pg
@@ -1316,6 +1319,9 @@ async def test_snowflake_guard_still_records_an_empty_assistant_message_in_the_t
         data_client=_ExplodingDataClient(),
         writer=RecordingWriter(),
         data_backend="snowflake",
+        snowflake_account="test-account",
+        snowflake_warehouse="TEST_WH",
+        snowflake_user="test-user",
         database_url=pg_database_url,
     )
     headers = _headers(_dev_user("sf-guard-transcript"))

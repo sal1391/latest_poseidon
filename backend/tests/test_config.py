@@ -107,3 +107,42 @@ def test_database_url_is_the_only_required_setting(monkeypatch):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://x:x@localhost:5432/poseidon")
     Settings(_env_file=None)
+
+
+def test_snowflake_backend_requires_account_warehouse_user(monkeypatch):
+    with pytest.raises(
+        ValueError,
+        match=(
+            r"data_backend=snowflake requires "
+            r"SNOWFLAKE_ACCOUNT, SNOWFLAKE_WAREHOUSE, SNOWFLAKE_USER"
+        ),
+    ):
+        make_settings(monkeypatch, DATA_BACKEND="snowflake")
+
+
+def test_snowflake_oauth_does_not_require_user(monkeypatch):
+    s = make_settings(
+        monkeypatch,
+        DATA_BACKEND="snowflake",
+        SNOWFLAKE_ACCOUNT="xy12345",
+        SNOWFLAKE_WAREHOUSE="WH",
+        SNOWFLAKE_AUTHENTICATOR="oauth",
+    )
+    assert s.data_backend == "snowflake"
+    assert s.snowflake_user is None
+
+
+def test_snowflake_token_is_secret(monkeypatch):
+    s = make_settings(
+        monkeypatch,
+        SNOWFLAKE_TOKEN="test-token-not-real",
+    )
+    assert s.snowflake_token is not None
+    assert s.snowflake_token.get_secret_value() == "test-token-not-real"
+    assert "test-token-not-real" not in repr(s)
+
+
+def test_synthetic_backend_ignores_snowflake_fields(monkeypatch):
+    s = make_settings(monkeypatch, DATA_BACKEND="synthetic")
+    assert s.data_backend == "synthetic"
+    assert s.snowflake_account is None

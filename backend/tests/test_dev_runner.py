@@ -144,25 +144,66 @@ async def test_unknown_skill_returns_200_with_a_structured_404():
 
 
 @pytest.mark.anyio
-async def test_non_synthetic_data_backend_returns_200_with_a_structured_501():
-    """``data_backend="snowflake"`` has no adapter yet (Phase 15) — the
-    runner must refuse with a structured 501 rather than crash building a
-    client that doesn't exist, and — same "always 200" contract as every
-    other dispatch failure — never as an HTTP-level error."""
-    app = _app(data_backend="snowflake")
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
-        r = await client.post(
-            DEV_RUN_PATH_TEMPLATE.format(skill_id="data_qa.metric_query"),
-            json={
-                "metrics": ["GP"],
-                "period": {"start": "2026-04-01", "end": "2026-05-01"},
-            },
+async def test_snowflake_data_backend_dispatches_to_the_factory_built_client(monkeypatch):
+    """``data_backend="snowflake"`` now has an adapter: the runner dispatches
+    through the client the factory builds (a fake connect stands in for the
+    connector, so no socket opens) instead of answering a structured 501."""
+    from poseidon.core.data.factory import reset_data_client_cache
+
+    connects: list[dict] = []
+
+    class _Cursor:
+        def execute(self, sql, params=None):
+            return self
+
+        def fetchall(self):
+            return [(1234.5,)]
+
+        def fetchmany(self, size):
+            return [(1234.5,)][:size]
+
+        def close(self):
+            pass
+
+    class _Conn:
+        def cursor(self):
+            return _Cursor()
+
+        def close(self):
+            pass
+
+    def fake_connect(**kwargs):
+        connects.append(kwargs)
+        return _Conn()
+
+    monkeypatch.setattr("poseidon.core.data.snowflake_client._default_connect", fake_connect)
+    reset_data_client_cache()
+    try:
+        app = _app(
+            data_backend="snowflake",
+            snowflake_account="test-account",
+            snowflake_warehouse="TEST_WH",
+            snowflake_user="test-user",
+            snowflake_role=None,
+            snowflake_host=None,
+            snowflake_authenticator="externalbrowser",
+            snowflake_token_file=None,
         )
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+            r = await client.post(
+                DEV_RUN_PATH_TEMPLATE.format(skill_id="data_qa.metric_query"),
+                json={
+                    "metrics": ["GP"],
+                    "period": {"start": "2026-04-01", "end": "2026-05-01"},
+                },
+            )
+    finally:
+        reset_data_client_cache()
     assert r.status_code == 200
     body = r.json()
-    assert body["ok"] is False
-    assert body["error"]["status"] == 501
+    assert body["ok"] is True
+    assert len(connects) == 1  # the fake connector was reached: the client was built and used
 
 
 # ---------------------------------------------------------------------------

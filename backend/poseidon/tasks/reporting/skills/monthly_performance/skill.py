@@ -46,9 +46,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import cast
+from typing import Any, cast
 
 from poseidon.core.analytics import mom
+from poseidon.core.data.client import SnapshotDrift
 from poseidon.core.data.query_builder import resolve_row_scope_value
 from poseidon.core.documents import ANONYMOUS_SUB, safe_filename
 from poseidon.core.identity import UserContext
@@ -67,6 +68,7 @@ from .tools.frames import (
     ENTITY,
     GROUP_BY,
     ReconciliationError,
+    Slices,
     frame_spec,
     rollup,
     run_slices,
@@ -76,12 +78,14 @@ from .tools.grounding import build_index
 from .tools.narrate import narrate
 from .tools.narrative_template import render_template_narrative
 from .tools.payload import build_payload, narrative_section, with_flag
-from .tools.periods import PeriodError, resolve_periods
+from .tools.periods import PeriodError, ResolvedPeriods, resolve_periods
 from .tools.questions import select_questions
 
 __all__ = ["ENTITY", "GROUP_BY", "PERSPECTIVES", "Perspective", "run"]
 
 NARRATE_PROMPT_ID = "reporting/narrate"
+
+DRIFT_DETAIL = "The data changed while the report was being built. Try again in a minute."
 
 
 @dataclass(frozen=True)
@@ -104,6 +108,20 @@ PERSPECTIVES = {
 }
 
 
+@dataclass(frozen=True)
+class _Gathered:
+    """What step 4 hands to the rest of ``run``."""
+
+    slices: Slices
+    kpis: dict[str, mom.Delta]
+    tables: dict[str, Any]
+    movers: mom.Movers
+    new_lost: mom.NewLost
+    queries: list
+    entity_context: dict[str, dict] | None
+    context_line: str
+
+
 def _today() -> date:
     """The reference date for period resolution; tests monkeypatch it."""
     return date.today()
@@ -118,33 +136,19 @@ def _fail(status: int, title: str, detail: str) -> SkillResult:
     return SkillResult(ok=False, error=problem(status, title, detail))
 
 
-def run(ctx: SkillContext, args: Args) -> SkillResult:
-    # 1. periods
-    try:
-        periods = resolve_periods(args.basis, args.month, args.window_kind, _today())
-    except PeriodError as exc:
-        return _fail(422, "invalid report period", str(exc))
-
-    # 2. the store
-    store = ctx.report_store
-    if store is None:
-        return _fail(
-            500,
-            "report store unavailable",
-            "reporting.monthly_performance needs SkillContext.report_store; "
-            "the report flow (PR A2) and the demo script wire it",
-        )
-
-    # 3. scope, perspective, filters, dialect
-    user = cast(UserContext | None, ctx.user)
-    scope_value = resolve_row_scope_value(ENTITY, user)
-    perspective = PERSPECTIVES[args.perspective]
+def _gather_in_snapshot(
+    ctx: SkillContext,
+    args: Args,
+    periods: ResolvedPeriods,
+    perspective: Perspective,
+    scope_value: str | None,
+    filters: dict[str, tuple[str, ...]],
+    dialect: str,
+) -> _Gathered | SkillResult:
+    """Step 4: every query, inside one ``snapshot()``. Raises ``SnapshotDrift``
+    when the backend saw the data change underneath it; ``run`` retries once."""
     office_column = perspective.office_column
     entity_column = perspective.entity_column
-    filters = {} if office_column is None else {office_column: (args.office_value,)}
-    dialect = "snowflake" if ctx.settings.data_backend == "snowflake" else "postgres"
-
-    # 4. every query, inside one snapshot
     with ctx.data.snapshot() as data:
         months = data.list_months(ENTITY, {}, scope_value)
         if periods.current.start not in months:
@@ -214,6 +218,66 @@ def run(ctx: SkillContext, args: Args) -> SkillResult:
                 mover_keys,
             )
             context_line = f"Context: {len(mover_keys)} movers x 2 windows, whole book"
+    return _Gathered(
+        slices=slices,
+        kpis=kpis,
+        tables=tables,
+        movers=movers,
+        new_lost=new_lost,
+        queries=queries,
+        entity_context=entity_context,
+        context_line=context_line,
+    )
+
+
+def run(ctx: SkillContext, args: Args) -> SkillResult:
+    # 1. periods
+    try:
+        periods = resolve_periods(args.basis, args.month, args.window_kind, _today())
+    except PeriodError as exc:
+        return _fail(422, "invalid report period", str(exc))
+
+    # 2. the store
+    store = ctx.report_store
+    if store is None:
+        return _fail(
+            500,
+            "report store unavailable",
+            "reporting.monthly_performance needs SkillContext.report_store; "
+            "the report flow (PR A2) and the demo script wire it",
+        )
+
+    # 3. scope, perspective, filters, dialect
+    user = cast(UserContext | None, ctx.user)
+    scope_value = resolve_row_scope_value(ENTITY, user)
+    perspective = PERSPECTIVES[args.perspective]
+    office_column = perspective.office_column
+    entity_column = perspective.entity_column
+    filters = {} if office_column is None else {office_column: (args.office_value,)}
+    dialect = "snowflake" if ctx.settings.data_backend == "snowflake" else "postgres"
+
+    # 4. every query, inside one snapshot; Snowflake has no REPEATABLE READ, so a
+    # drift between the snapshot's start and end is retried once (spec 6.4)
+    gathered: _Gathered | SkillResult
+    for attempt in (1, 2):
+        try:
+            gathered = _gather_in_snapshot(
+                ctx, args, periods, perspective, scope_value, filters, dialect
+            )
+            break
+        except SnapshotDrift:
+            if attempt == 2:
+                return _fail(503, "data changed during the report", DRIFT_DETAIL)
+    if isinstance(gathered, SkillResult):
+        return gathered
+    slices = gathered.slices
+    kpis = gathered.kpis
+    tables = gathered.tables
+    movers = gathered.movers
+    new_lost = gathered.new_lost
+    queries = gathered.queries
+    entity_context = gathered.entity_context
+    context_line = gathered.context_line
 
     # 5-6. the template narrative, the narrative decision, the questions
     run_id = str(uuid7())

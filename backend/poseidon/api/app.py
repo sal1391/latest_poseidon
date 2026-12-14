@@ -570,10 +570,11 @@ def _wire_live_chat(app: FastAPI) -> None:
     try:
         app.state.data_client = build_data_client(settings)
     except DataBackendUnavailable as exc:
-        # Boot still succeeds: live_chat.py's own snowflake guard answers every
-        # turn with a structured 501 frame before app.state.data_client is
-        # ever read (see _snowflake_guard_response). None makes an accidental
-        # read fail loudly instead of querying an empty schema.
+        # Boot still succeeds with None for a backend that has no adapter, so an
+        # accidental read fails loudly. With data_backend=snowflake the factory
+        # now returns a lazy, unconnected Snowflake client instead; the legacy
+        # live_chat path still answers with its own guard
+        # (live_chat.py _snowflake_guard_response) and never reads it.
         app.state.data_client = None
         get_logger("app").warning("data_client_unavailable", backend=exc.backend)
     # Phase 11 Task 1: turn_run/llm_calls/tool_calls join conversations/

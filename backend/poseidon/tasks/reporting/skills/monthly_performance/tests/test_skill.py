@@ -750,3 +750,55 @@ def test_conversation_id_reaches_the_run_row(registry):
     store2 = FakeReportStore()
     _payload(_run(registry, _ctx(store=store2)))
     assert store2.runs[-1].conversation_id is None
+
+
+# ---------------------------------------------------------------------------
+# snapshot drift (Snowflake has no REPEATABLE READ; spec 6.4): retry once
+# ---------------------------------------------------------------------------
+
+
+class _DriftingClient(FakeDataClient):
+    """``snapshot()`` raises ``SnapshotDrift`` on exit for the first
+    ``drifts`` entries."""
+
+    def __init__(self, drifts):
+        super().__init__()
+        self.drifts_left = drifts
+        self.entered = 0
+
+    def snapshot(self):
+        from contextlib import contextmanager
+
+        from poseidon.core.data.client import SnapshotDrift
+
+        @contextmanager
+        def _cm():
+            self.entered += 1
+            yield self
+            if self.drifts_left > 0:
+                self.drifts_left -= 1
+                raise SnapshotDrift("MARINE_SALES_PLANNING_V changed during the snapshot")
+
+        return _cm()
+
+
+def test_report_retries_once_on_snapshot_drift(registry):
+    data = _DriftingClient(drifts=1)
+    result = _run(registry, _ctx(data=data))
+    assert result.ok, result.error
+    assert data.entered == 2
+
+
+def test_report_fails_503_after_second_drift(registry):
+    data = _DriftingClient(drifts=2)
+    store = FakeReportStore()
+    result = _run(registry, _ctx(data=data, store=store))
+    assert not result.ok
+    assert result.error["status"] == 503
+    assert result.error["title"] == "data changed during the report"
+    assert result.error["detail"] == skill_module.DRIFT_DETAIL
+    assert skill_module.DRIFT_DETAIL == (
+        "The data changed while the report was being built. Try again in a minute."
+    )
+    assert data.entered == 2
+    assert store.inserted == []

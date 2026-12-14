@@ -3,7 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -81,6 +81,22 @@ class Settings(BaseSettings):
     snowflake_cortex_token_type: (
         Literal["OAUTH", "KEYPAIR_JWT", "PROGRAMMATIC_ACCESS_TOKEN"] | None
     ) = None
+    # Phase 19 data client (D87): the Snowflake connection for
+    # data_backend="snowflake". All optional at field level; the boot
+    # validator snowflake_data_backend_requires_connection below enforces what
+    # the chosen backend needs. The password is never a field: sign-in is
+    # external browser (default), a programmatic access token (file or env),
+    # or OAuth.
+    snowflake_account: str | None = None
+    snowflake_user: str | None = None
+    snowflake_role: str | None = None
+    snowflake_warehouse: str | None = None
+    snowflake_authenticator: Literal["externalbrowser", "programmatic_access_token", "oauth"] = (
+        "externalbrowser"
+    )
+    snowflake_token: SecretStr | None = None
+    snowflake_token_file: Path | None = None
+    snowflake_statement_timeout_seconds: int = 120
     llm_mode: Literal["stub", "live"] = "stub"
     # Phase 5 (doc 03 sections 1-2): LLM role routing. ``None`` defers to the
     # packaged default resolved by the LLM layer itself
@@ -369,6 +385,23 @@ class Settings(BaseSettings):
                 "llm_profile=anthropic with llm_mode=live requires anthropic_api_key "
                 "(ANTHROPIC_API_KEY)"
             )
+        return self
+
+    @model_validator(mode="after")
+    def snowflake_data_backend_requires_connection(self) -> "Settings":
+        if self.data_backend == "snowflake":
+            missing = [
+                n
+                for n, v in (
+                    ("SNOWFLAKE_ACCOUNT", self.snowflake_account),
+                    ("SNOWFLAKE_WAREHOUSE", self.snowflake_warehouse),
+                )
+                if not v
+            ]
+            if self.snowflake_authenticator != "oauth" and not self.snowflake_user:
+                missing.append("SNOWFLAKE_USER")
+            if missing:
+                raise ValueError("data_backend=snowflake requires " + ", ".join(missing))
         return self
 
     @property

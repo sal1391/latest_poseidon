@@ -103,9 +103,11 @@ Poseidon's service shape:
 
 **Platform mechanics** (all from the wfs pattern):
 
-- Snowflake session: `DEPLOY_MODE=spcs` makes the data client authenticate with the
-  auto-mounted OAuth token, read **fresh from `/snowflake/session/token` on every connection**
-  (the platform rotates it); `SNOWFLAKE_ACCOUNT`/`SNOWFLAKE_HOST` are injected by SPCS.
+- Snowflake session: `DATA_BACKEND=snowflake` selects the data client and `SNOWFLAKE_AUTHENTICATOR`
+  selects how it signs in: `externalbrowser` locally, and `oauth` in SPCS (the deploy PR), where the
+  auto-mounted token is read **fresh from `/snowflake/session/token` on every connection** (the
+  platform rotates it); `SNOWFLAKE_ACCOUNT`/`SNOWFLAKE_HOST` are injected by SPCS. There is no
+  password field. Details: doc 04 §3.
 - Identity: the public endpoint authenticates visitors as Snowflake users at the platform edge
   and forwards the username in the `Sf-Context-Current-User` header → `IDENTITY_MODE=
   spcs_ingress` (doc 05 §2). `IDENTITY_MODE=auth0` over the same ingress is the documented
@@ -218,7 +220,7 @@ flowchart LR
 | `DEPLOY_MODE` | `local` | `spcs` | `ec2` |
 | `DATABASE_URL` | compose `db` DSN | **managed Snowflake Postgres DSN, injected from a Snowflake secret** (D39) | `/etc/poseidon/backend.env` (on-box, this phase; Secrets Manager arrives with the Snowflake credentials effort) |
 | `DATA_BACKEND` | `synthetic` | `synthetic` → `snowflake` (doc 08 gate) | `synthetic` or `snowflake` |
-| `SNOWFLAKE_*` | unset or password auth | injected by platform + OAuth token file | Secrets Manager (arrives with the Snowflake credentials effort; unset today) |
+| `SNOWFLAKE_*` | `SNOWFLAKE_AUTHENTICATOR=externalbrowser` (browser sign-in; no password field; doc 04 §3) | injected by platform + `SNOWFLAKE_AUTHENTICATOR=oauth` with the token file | Secrets Manager (arrives with the Snowflake credentials effort; unset today) |
 | `IDENTITY_MODE` | `disabled` | `spcs_ingress` | `auth0` |
 | `AUTH0_DOMAIN` / `AUTH0_AUDIENCE` / `AUTH0_CLIENT_ID` | dev tenant | only if `auth0` mode | prod tenant, `/etc/poseidon/backend.env` |
 | `LLM_PROFILE` | `bedrock` (or `cortex`) | `cortex` | `bedrock` |

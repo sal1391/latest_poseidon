@@ -56,29 +56,20 @@ router = APIRouter(prefix="/api/dev", tags=["dev"])
 def _build_ctx(request: Request) -> SkillContext | SkillResult:
     """Assemble a fresh :class:`SkillContext` for one request, or a
     structured 501 :class:`SkillResult` when the configured data backend has
-    no adapter yet.
+    no adapter.
 
     ``SyntheticDataClient`` is cheap to build (a DSN string; it opens no
-    network connection until a query actually runs), so it is built fresh per
-    request and needs no pooling or caching at this phase.
+    network connection until a query actually runs), so it is built per
+    request. The Snowflake client holds a connection (and browser sign-in), so
+    the factory caches one per process instead.
     """
     settings = request.app.state.settings
     try:
         data = build_data_client(settings)
-    except DataBackendUnavailable:
-        # No exception attribute used here on purpose -- this detail text is
-        # pinned byte-identical to what this guard said before Task 3
-        # (P16-R2), even though it now names the wrong phase; the factory's
-        # own message (raised at every OTHER construction site) says Phase 19.
+    except DataBackendUnavailable as exc:
         return SkillResult(
             ok=False,
-            error=problem(
-                501,
-                "backend not implemented",
-                f"data_backend={settings.data_backend!r} has no adapter yet - "
-                "the Snowflake client arrives Phase 15; the dev runner only "
-                "supports data_backend=synthetic today",
-            ),
+            error=problem(501, "backend not implemented", str(exc)),
         )
     return SkillContext(
         data=data,

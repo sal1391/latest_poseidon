@@ -43,7 +43,7 @@ methods carry it on the spec itself -- so the fail-closed rules live in
 ``DataClient`` inherits them by construction rather than by remembering to.
 """
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date
 
@@ -51,24 +51,18 @@ import psycopg
 
 from poseidon.core.obs import span
 
-from . import query_builder as qb
+from . import _shaping
+from ._shaping import DIMENSION_VALUE_LIMIT  # noqa: F401  (re-exported; importers rely on it)
 from .client import (
     BreakdownResult,
-    BreakdownRow,
     DataClient,
     FrameResult,
-    FrameRow,
     MetricResult,
     PeriodRange,
 )
 from .specs import BreakdownQuerySpec, FrameQuerySpec, MetricQuerySpec
 
 DIALECT = "postgres"
-
-# Dimension-value lists feed pickers and LLM disambiguation prompts, both of
-# which are useless past a couple of hundred entries; callers that need to
-# narrow further pass ``search``.
-DIMENSION_VALUE_LIMIT = 200
 
 DEFAULT_CONNECT_TIMEOUT_SECONDS = 10
 
@@ -84,134 +78,6 @@ def normalize_dsn(url: str) -> str:
     if not separator or "+" not in scheme:
         return url
     return f"{scheme.split('+', 1)[0]}{separator}{rest}"
-
-
-def _as_float(value: object) -> float | None:
-    """Coerce one aggregate cell to ``float``, preserving SQL ``NULL``.
-
-    Postgres returns ``double precision`` as a Python ``float`` already; the
-    conversion exists so a future ``numeric``-typed metric (which psycopg
-    hands back as ``Decimal``) still satisfies the ``dict[str, float | None]``
-    contract instead of quietly leaking a different numeric type to callers.
-    """
-    if value is None:
-        return None
-    return float(value)  # type: ignore[arg-type]
-
-
-def _as_date(value: object) -> date | None:
-    """MIN/MAX of a ``date`` column comes back as ``datetime.date`` already;
-    this only guards the NULL case (an empty table) explicitly."""
-    if value is None:
-        return None
-    if isinstance(value, date):
-        return value
-    return date.fromisoformat(str(value))
-
-
-# fetch(sql, params, limit) -> rows. Both clients supply one; everything below
-# builds SQL and shapes rows through it, so the plain and snapshot clients
-# cannot drift apart.
-Fetch = Callable[[str, Sequence, "int | None"], list[tuple]]
-
-
-def _metric_result(spec: MetricQuerySpec, rows: list[tuple]) -> MetricResult:
-    # No row at all == the HAVING guard rejected the group; same meaning
-    # as an all-NULL aggregate row, so report every metric as unknown.
-    cells: Sequence = rows[0] if rows else (None,) * len(spec.metrics)
-    return MetricResult(
-        entity=spec.entity,
-        period=spec.period,
-        values={name: _as_float(cell) for name, cell in zip(spec.metrics, cells, strict=True)},
-    )
-
-
-def _breakdown_result(spec: BreakdownQuerySpec, rows: list[tuple]) -> BreakdownResult:
-    return BreakdownResult(
-        entity=spec.entity,
-        group_by=spec.group_by,
-        rows=[
-            BreakdownRow(
-                key=row[0],
-                values={
-                    name: _as_float(cell) for name, cell in zip(spec.metrics, row[1:], strict=True)
-                },
-            )
-            for row in rows
-        ],
-    )
-
-
-def _frame_result(spec: FrameQuerySpec, rows: list[tuple]) -> FrameResult:
-    n = len(spec.group_by)
-    return FrameResult(
-        entity=spec.entity,
-        group_by=tuple(spec.group_by),
-        rows=[
-            FrameRow(
-                keys=tuple(_key_text(cell) for cell in row[:n]),
-                values={
-                    name: _as_float(cell) for name, cell in zip(spec.metrics, row[n:], strict=True)
-                },
-            )
-            for row in rows
-        ],
-    )
-
-
-def _key_text(cell: object) -> str:
-    """A bucket column comes back as a ``date``; every other key is text.
-    ISO form keeps the FrameRow.keys contract (strings) and sorts chronologically."""
-    return cell.isoformat() if isinstance(cell, date) else cell
-
-
-def _months(rows: list[tuple]) -> list[date]:
-    return [row[0] for row in rows]
-
-
-def _period_range(rows: list[tuple]) -> PeriodRange:
-    # MIN/MAX over an empty table still returns exactly one row, of NULLs.
-    start, end = rows[0] if rows else (None, None)
-    return PeriodRange(start=_as_date(start), end=_as_date(end))
-
-
-def _list_dimension_values(
-    fetch: Fetch, entity: str, column: str, search: str | None, scope_value: str | None
-) -> list[str]:
-    sql, params = qb.build_dimension_values_query(
-        entity, column, search, DIALECT, scope_value=scope_value
-    )
-    return [row[0] for row in fetch(sql, params, DIMENSION_VALUE_LIMIT)]
-
-
-def _available_periods(fetch: Fetch, entity: str, scope_value: str | None) -> PeriodRange:
-    sql, params = qb.build_period_range_query(entity, DIALECT, scope_value=scope_value)
-    return _period_range(fetch(sql, params, None))
-
-
-def _list_months(
-    fetch: Fetch,
-    entity: str,
-    filters: Mapping[str, tuple[str, ...]],
-    scope_value: str | None,
-) -> list[date]:
-    sql, params = qb.build_months_query(entity, filters, DIALECT, scope_value=scope_value)
-    return _months(fetch(sql, params, None))
-
-
-def _run_metric_query(fetch: Fetch, spec: MetricQuerySpec) -> MetricResult:
-    sql, params = qb.build_metric_query(spec, DIALECT)
-    return _metric_result(spec, fetch(sql, params, None))
-
-
-def _run_breakdown_query(fetch: Fetch, spec: BreakdownQuerySpec) -> BreakdownResult:
-    sql, params = qb.build_breakdown_query(spec, DIALECT)
-    return _breakdown_result(spec, fetch(sql, params, None))
-
-
-def _run_frame_query(fetch: Fetch, spec: FrameQuerySpec) -> FrameResult:
-    sql, params = qb.build_frame_query(spec, DIALECT)
-    return _frame_result(spec, fetch(sql, params, None))
 
 
 def _run(cur: psycopg.Cursor, sql: str, params: Sequence, limit: int | None) -> list[tuple]:
@@ -265,16 +131,18 @@ class SyntheticDataClient:
         search: str | None = None,
         scope_value: str | None = None,
     ) -> list[str]:
-        return _list_dimension_values(self._fetch, entity, column, search, scope_value)
+        return _shaping.list_dimension_values(
+            self._fetch, DIALECT, entity, column, search, scope_value
+        )
 
     def available_periods(self, entity: str, scope_value: str | None = None) -> PeriodRange:
-        return _available_periods(self._fetch, entity, scope_value)
+        return _shaping.available_periods(self._fetch, DIALECT, entity, scope_value)
 
     def run_metric_query(self, spec: MetricQuerySpec) -> MetricResult:
-        return _run_metric_query(self._fetch, spec)
+        return _shaping.run_metric_query(self._fetch, DIALECT, spec)
 
     def run_breakdown_query(self, spec: BreakdownQuerySpec) -> BreakdownResult:
-        return _run_breakdown_query(self._fetch, spec)
+        return _shaping.run_breakdown_query(self._fetch, DIALECT, spec)
 
     def list_months(
         self,
@@ -282,10 +150,10 @@ class SyntheticDataClient:
         filters: Mapping[str, tuple[str, ...]],
         scope_value: str | None = None,
     ) -> list[date]:
-        return _list_months(self._fetch, entity, filters, scope_value)
+        return _shaping.list_months(self._fetch, DIALECT, entity, filters, scope_value)
 
     def run_frame_query(self, spec: FrameQuerySpec) -> FrameResult:
-        return _run_frame_query(self._fetch, spec)
+        return _shaping.run_frame_query(self._fetch, DIALECT, spec)
 
     @contextmanager
     def snapshot(self) -> Iterator[DataClient]:
@@ -323,16 +191,18 @@ class _SnapshotClient:
         search: str | None = None,
         scope_value: str | None = None,
     ) -> list[str]:
-        return _list_dimension_values(self._fetch, entity, column, search, scope_value)
+        return _shaping.list_dimension_values(
+            self._fetch, DIALECT, entity, column, search, scope_value
+        )
 
     def available_periods(self, entity: str, scope_value: str | None = None) -> PeriodRange:
-        return _available_periods(self._fetch, entity, scope_value)
+        return _shaping.available_periods(self._fetch, DIALECT, entity, scope_value)
 
     def run_metric_query(self, spec: MetricQuerySpec) -> MetricResult:
-        return _run_metric_query(self._fetch, spec)
+        return _shaping.run_metric_query(self._fetch, DIALECT, spec)
 
     def run_breakdown_query(self, spec: BreakdownQuerySpec) -> BreakdownResult:
-        return _run_breakdown_query(self._fetch, spec)
+        return _shaping.run_breakdown_query(self._fetch, DIALECT, spec)
 
     def list_months(
         self,
@@ -340,10 +210,10 @@ class _SnapshotClient:
         filters: Mapping[str, tuple[str, ...]],
         scope_value: str | None = None,
     ) -> list[date]:
-        return _list_months(self._fetch, entity, filters, scope_value)
+        return _shaping.list_months(self._fetch, DIALECT, entity, filters, scope_value)
 
     def run_frame_query(self, spec: FrameQuerySpec) -> FrameResult:
-        return _run_frame_query(self._fetch, spec)
+        return _shaping.run_frame_query(self._fetch, DIALECT, spec)
 
     @contextmanager
     def snapshot(self) -> Iterator[DataClient]:

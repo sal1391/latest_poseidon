@@ -11,9 +11,9 @@ doc as current. Decisions taken in feature specs used to not propagate; that is 
 
 ## Stack (LOCKED)
 
-- **Python 3.14.4** in `backend/.venv` (`requires-python >=3.11`)
+- **Python 3.14.3** in `backend/.venv` (`requires-python >=3.11`)
 - fastapi 0.140.13 · sqlalchemy 2.0.51 · pydantic 2.13.4 · pytest 9.1.1 · alembic (frozen; not run
-  at boot) · `psycopg[binary]` · weasyprint · boto3 · httpx · rapidfuzz · `PyJWT[crypto]`
+  at boot) · `psycopg[binary]` · weasyprint · boto3 · httpx · rapidfuzz · `PyJWT[crypto]` · `snowflake-connector-python 5.3.0`
 - **Node 24.14.1 / npm 11.13.0**
 - React 18.3.1 · Vite 8.1.1 · TypeScript ~6.0.2 · vitest 4.1.10 · zustand 5 · oxlint
 - Postgres 16 + pgvector · Alembic frozen at **0010** (history
@@ -33,16 +33,16 @@ doc as current. Decisions taken in feature specs used to not propagate; that is 
 - **Cortex via the SQL `COMPLETE` function with emulated tools.** D40 chose the Cortex REST
   Messages endpoint with native tool calling.
 
-## Commands — verified 2026-12-10 (Win Rate precision PR), copy-pasteable
+## Commands — verified 2026-12-14 (Snowflake data client PR 1), copy-pasteable
 
 ```bash
-# Offline Python suite -> 2511 passed, 14 skipped, 153 deselected (~145s)
+# Offline Python suite -> 2557 passed, 14 skipped, 159 deselected (~65s)
 cd backend && env -u PERPLEXITY_API_KEY .venv/Scripts/python.exe -B -m pytest \
   -p no:cacheprovider \
-  -m 'not pg and not pdf and not router_live and not research_live'
+  -m 'not pg and not pdf and not router_live and not research_live and not snowflake_live'
 
 # Postgres-backed suite (needs the compose `db` service up; DATABASE_URL points at it, e.g.
-# postgresql+psycopg://poseidon:poseidon@localhost:5434/poseidon when the compose db is started with a port override; the tracked compose file maps 5432) -> 368 passed, 0 skipped
+# postgresql+psycopg://poseidon:poseidon@localhost:5434/poseidon when the compose db is started with a port override; the tracked compose file maps 5432) -> 369 passed, 0 skipped
 # To start it that way, pass a second `-f` file containing exactly:
 #   services:
 #     db:
@@ -78,16 +78,17 @@ cd web && npx drizzle-kit migrate      # reads DRIZZLE_DATABASE_URL
 # Fresh local database after the Phase 16 cutover: docker compose -f infra/docker-compose.yml down -v
 ```
 
-**Figures verified 2026-12-10 (Win Rate precision PR), each run once, to its own file, never
-piped:** offline Python 2511 passed, 14 skipped, 153 deselected; `ruff check` clean;
-`tests/contracts` 9 passed (nine dots in the `-q` output; `contracts/` unchanged; `git status --short contracts/` empty); pg suite 368 passed, 0
+**Figures verified 2026-12-14 (Snowflake data client PR 1), each run once, to its own file, never
+piped:** offline Python 2557 passed, 14 skipped, 159 deselected (run exactly as written above, with real `SNOWFLAKE_*`
+values present in the shell: they change nothing, because `DATA_BACKEND` defaults to synthetic and the Snowflake tests build hermetic settings); `ruff check` clean;
+`tests/contracts` 9 passed (nine dots in the `-q` output; `contracts/` unchanged; `git status --short contracts/` empty); pg suite 369 passed, 0
 skipped, run serially against the compose `db` service (host port 5434 when the compose db is started with a port override; the tracked compose file maps 5432).
 Drizzle has five migrations (0000-0004); the pg suite needs the compose `migrate` service to have run against the database it tests,
 AND the synthetic seed (`python -m poseidon.scripts.seed_synthetic`, which compose's backend runs on boot): on a migrated but
 unseeded database 18 pg tests fail with `relation "synthetic.marine_sales_planning_v" does not exist`.
 The `pdf`-marked tests run in the backend container: 2 passed (the brief PDF test and the
 monthly-performance render test); on 2026-12-09 they also passed on the host (output formatting PR 2; not re-run in PR 3 or the Win Rate precision PR, which touch no PDF path).
-Web `npm test` 276 passed, 15 skipped offline (verified 2026-12-09 (output formatting PR 3); not re-run in the Win Rate precision PR, which touches no web code), web `npx tsc --noEmit` clean, Vite frontend 171 passed in 18 files and `npm run lint` clean:
+Web `npm test` 276 passed, 15 skipped offline (re-run 2026-12-14, Snowflake data client PR 1, which touches no web code), web `npx tsc --noEmit` clean, Vite frontend 171 passed in 18 files and `npm run lint` clean:
 the Vite figures carried from PR B, not re-run in PR C, the UI pass PRs, F1 or the MinIO removal (the Vite app is untouched by all of them). The web package defines no lint script,
 so there is no web lint figure.
 
@@ -102,6 +103,13 @@ above *are* the gate.
   smokes when their variables are set; this shell has AWS credentials. A bare marker
   run is a paid Bedrock run. Always file-scope it: `-m router_live tests/test_llm_anthropic.py` (needs
   `ANTHROPIC_API_KEY`; expected pass line `3 passed`) or `-m router_live tests/test_llm_cortex.py` (needs `SNOWFLAKE_ACCOUNT_URL` and a token).
+- **`-m snowflake_live` is never bare and never runs unattended.** It signs in through a browser
+  unless a token is set. File-scope it:
+  `POSEIDON_SNOWFLAKE_LIVE=1 ... -m snowflake_live tests/test_snowflake_client_live.py`.
+  With `POSEIDON_ENV_FILE=` (no dotenv) it also needs `DATABASE_URL` set to any valid DSN, or every
+  test errors at the fixture with `database_url Field required`; the tests never touch Postgres. The
+  sign-in tab opens in the Windows default browser; a cold sign-in inside a chat turn waits up to
+  120 s with no visible progress, then fails the turn.
 - **`group_by` is a list now** (Phase 17 PR B). The dev router and the stub scripts may still send a
   string, which `Args` wraps.
 - **Always spell out `.venv/Scripts/python.exe`. Never a bare `python`.** A bare `python` resolves
@@ -113,7 +121,7 @@ above *are* the gate.
   **43 files** — a diff unrelated to any task, buried in the review.
 - **Never pipe pytest.** `pytest ... | tail` reports **exit code 0 on a failing run** — the pipe
   masks it. Redirect to a file and tail the file. This has masked a real failure here before.
-- **Always use the full marker exclusion** (`pg`, `pdf`, `router_live`, `research_live`)
+- **Always use the full marker exclusion** (`pg`, `pdf`, `router_live`, `research_live`, `snowflake_live`)
   and `env -u PERPLEXITY_API_KEY`. An incomplete exclusion has fired **real, paid Bedrock calls**.
 - **`POSEIDON_ENV_FILE: ""` in compose is deliberate** — it makes the backend read no dotenv, so a
   host `backend/.env` bind-mounted at `/app` cannot shadow compose's values.
