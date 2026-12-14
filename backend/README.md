@@ -61,7 +61,9 @@ $env:SNOWFLAKE_USER = "<your Snowflake login>"
 
 Only the Next.js product path uses Snowflake; the legacy Vite chat path stays synthetic-only.
 
-The live tests are opt-in and sign in through a browser unless a token is set. Never run them bare:
+The live tests are opt-in and sign in through a browser (the Windows default browser) unless a
+token is set. If no dotenv is read (`POSEIDON_ENV_FILE=`), also set `DATABASE_URL` to any valid DSN:
+`Settings()` requires it, though these tests never touch Postgres. Never run them bare:
 
 ```powershell
 $env:POSEIDON_SNOWFLAKE_LIVE = "1"

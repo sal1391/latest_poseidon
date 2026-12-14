@@ -6,6 +6,8 @@ Opt in with ``POSEIDON_SNOWFLAKE_LIVE=1`` and always file-scope the run:
 
 ``Settings()`` is built from the operator's environment (``DATA_BACKEND=snowflake``
 and the ``SNOWFLAKE_*`` values), and the default sign-in opens a browser tab.
+With no dotenv (``POSEIDON_ENV_FILE=``) ``DATABASE_URL`` must also be set, to any
+valid DSN: ``Settings`` requires it, though these tests never touch Postgres.
 Assertions check shape and non-None only: no real value is printed or asserted.
 """
 
