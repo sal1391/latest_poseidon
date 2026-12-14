@@ -1,0 +1,67 @@
+import math
+
+from poseidon.scripts.reconcile.compare import Mismatch, compare_cells, tolerance_ok
+
+K = ("PORT A",)
+
+
+def test_tolerances():
+    assert tolerance_ok("GP", 100.00, 100.01)
+    assert not tolerance_ok("GP", 100.00, 100.02)
+    assert tolerance_ok("VOLUME", 5.0, 5.01)
+    assert tolerance_ok("NUM_WON", 3, 3.0)
+    assert not tolerance_ok("NUM_WON", 3, 3.5)
+    # exactly 0.0001 apart is inside "<= 0.0001"; the brief listed 1.23466 as failing, which
+    # contradicts its own rule, so the failing case here is 1.23467
+    assert tolerance_ok("MARGIN", 1.23456, 1.23466)
+    assert not tolerance_ok("MARGIN", 1.23456, 1.23467)
+    assert tolerance_ok("MARGIN", 1.23456, 1.23460)
+    assert tolerance_ok("WIN_RATE", 0.5, 0.50009)
+
+
+def test_name_mapping_and_match():
+    p = {K: {"VOLUME": 10.0, "NUM_WON": 3, "NUM_INQUIRIES": 8, "NUM_LOST": 5}}
+    m = {K: {"VOLUME": 10.0, "WON": 3.0, "INQUIRIES": 8.0, "LOST": 5.0}}
+    assert compare_cells(p, m) == []
+    m[K]["LOST"] = 6.0
+    assert compare_cells(p, m) == [Mismatch(K, "NUM_LOST", 5, 6.0, "equal")]
+
+
+def test_none_vs_zero_rules():
+    # MARGIN None vs 0.0 ok only where mom VOLUME is 0
+    ok = compare_cells({K: {"MARGIN": None}}, {K: {"MARGIN": 0.0, "VOLUME": 0.0}})
+    assert ok == []
+    bad = compare_cells({K: {"MARGIN": None}}, {K: {"MARGIN": 0.0, "VOLUME": 4.0}})
+    assert [x.metric for x in bad] == ["MARGIN"]
+    # other metrics never match None to 0.0
+    assert compare_cells({K: {"GP": None}}, {K: {"GP": 0.0}})
+    # number vs None is a mismatch; None vs None and NaN match
+    assert compare_cells({K: {"GP": 1.0}}, {K: {"GP": None}})
+    assert compare_cells({K: {"GP": None}}, {K: {"GP": math.nan}}) == []
+    assert compare_cells({K: {"GP": None}}, {K: {"GP": None}}) == []
+    assert compare_cells({K: {"GP": 1.0}}, {K: {"GP": math.nan}})
+
+
+def test_key_only_on_one_side_is_a_mismatch():
+    out = compare_cells({K: {"GP": 1.0, "VOLUME": 2.0}}, {})
+    assert [(x.metric, x.mom, x.rule) for x in out] == [
+        ("GP", None, "key-set"),
+        ("VOLUME", None, "key-set"),
+    ]
+    out = compare_cells({}, {K: {"GP": 1.0, "WON": 2.0}})
+    assert [(x.metric, x.poseidon, x.mom, x.rule) for x in out] == [
+        ("GP", None, 1.0, "key-set"),
+        ("NUM_WON", None, 2.0, "key-set"),
+    ]
+
+
+def test_win_rate_derived_with_guard():
+    mom = {K: {"WON": 2.0, "INQUIRIES": 8.0}}
+    assert compare_cells({K: {"WIN_RATE": 0.25}}, mom) == []
+    assert compare_cells({K: {"WIN_RATE": 0.30}}, mom)[0].metric == "WIN_RATE"
+    # INQUIRIES < 5: mom rate is None, Poseidon None matches
+    small = {K: {"WON": 1.0, "INQUIRIES": 4.0}}
+    assert compare_cells({K: {"WIN_RATE": None}}, small) == []
+    assert compare_cells({K: {"WIN_RATE": 0.25}}, small)
+    # no WIN_RATE entry in the Poseidon dict means not checked
+    assert compare_cells({K: {"NUM_WON": 1}}, small) == []
