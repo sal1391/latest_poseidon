@@ -16,6 +16,9 @@ MOM_TO_POSEIDON = {
 COUNT_METRICS = frozenset({"NUM_WON", "NUM_INQUIRIES", "NUM_LOST"})
 _ABS_TOLERANCE = {"VOLUME": 0.01, "GP": 0.01, "MARGIN": 0.0001, "WIN_RATE": 0.0001}
 MIN_INQUIRIES_FOR_WIN_RATE = 5
+# Count columns are FLOAT in Snowflake: summing order leaves ~1e-9 noise (Carlos, 2026-12-14).
+# Used for count equality and for the >= 5 Win Rate cutoff, so noise cannot straddle it.
+COUNT_TOLERANCE = 1e-6
 
 
 @dataclass(frozen=True)
@@ -29,7 +32,7 @@ class Mismatch:
 
 def tolerance_ok(metric: str, a: float, b: float) -> bool:
     if metric in COUNT_METRICS:
-        return float(a) == float(b)
+        return abs(float(a) - float(b)) <= COUNT_TOLERANCE
     # round away float noise: 100.01 - 100.00 is 0.010000000000005 in binary
     return round(abs(a - b), 9) <= _ABS_TOLERANCE[metric]
 
@@ -44,7 +47,7 @@ def _norm(value: float | None) -> float | None:
 def _mom_cells(raw: dict[str, float | None]) -> dict[str, float | None]:
     cells = {MOM_TO_POSEIDON[k]: _norm(v) for k, v in raw.items() if k in MOM_TO_POSEIDON}
     won, inq = cells.get("NUM_WON"), cells.get("NUM_INQUIRIES")
-    if won is None or inq is None or inq < MIN_INQUIRIES_FOR_WIN_RATE:
+    if won is None or inq is None or inq < MIN_INQUIRIES_FOR_WIN_RATE - COUNT_TOLERANCE:
         cells["WIN_RATE"] = None
     else:
         cells["WIN_RATE"] = won / inq
@@ -58,7 +61,7 @@ def _none_matches_zero(metric: str, mom_value: float | None, mom: dict) -> bool:
         return mom.get("VOLUME") == 0.0
     if metric == "WIN_RATE":
         inq = mom.get("NUM_INQUIRIES")
-        return inq is not None and inq < MIN_INQUIRIES_FOR_WIN_RATE
+        return inq is not None and inq < MIN_INQUIRIES_FOR_WIN_RATE - COUNT_TOLERANCE
     return False
 
 
@@ -95,7 +98,8 @@ def compare_cells_counted(
             elif m is None:
                 out.append(Mismatch(key, metric, p, m, "number-vs-none"))
             elif not tolerance_ok(metric, p, m):
-                rule = "equal" if metric in COUNT_METRICS else f"abs<={_ABS_TOLERANCE[metric]}"
+                bound = COUNT_TOLERANCE if metric in COUNT_METRICS else _ABS_TOLERANCE[metric]
+                rule = f"abs<={bound}"
                 out.append(Mismatch(key, metric, p, m, rule))
     for key, raw in mom.items():
         if key not in poseidon:

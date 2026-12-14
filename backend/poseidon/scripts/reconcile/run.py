@@ -113,6 +113,7 @@ class Found:
     cell: Cell
     mismatch: Mismatch
     source: str  # "frame" or "compute_kpis"
+    mom_inquiries: float | None = None  # mom-side INQUIRIES for a WIN_RATE mismatch (local CSV)
 
 
 @dataclass
@@ -127,7 +128,13 @@ class Report:
     def _add_checked(self, bucket: str, n: int = 1) -> None:
         self.checked[bucket] = self.checked.get(bucket, 0) + n
 
-    def _add_found(self, cell: Cell, mismatch: Mismatch, source: str) -> None:
+    def _add_found(
+        self,
+        cell: Cell,
+        mismatch: Mismatch,
+        source: str,
+        mom_inquiries: float | None = None,
+    ) -> None:
         if source == "compute_kpis":
             bucket = KPI_ROW
         elif mismatch.rule == "duplicate-key":
@@ -135,7 +142,7 @@ class Report:
         else:
             bucket = mismatch.metric
         self.mismatched[bucket] = self.mismatched.get(bucket, 0) + 1
-        self.found.append(Found(cell, mismatch, source))
+        self.found.append(Found(cell, mismatch, source, mom_inquiries))
 
 
 # -- sessions -----------------------------------------------------------------------------------
@@ -279,6 +286,12 @@ def _poseidon_grouped(
 # -- reconcile ----------------------------------------------------------------------------------
 
 
+def _mom_inquiries(mismatch: Mismatch, mom_cells: dict) -> float | None:
+    if mismatch.metric != "WIN_RATE":
+        return None
+    return mom_cells.get(mismatch.key, {}).get("INQUIRIES")
+
+
 def reconcile(
     client: Any, mom: MomFunctions, session_adapter: Any, cells: Sequence[Cell]
 ) -> Report:
@@ -301,13 +314,13 @@ def reconcile(
             report._add_found(cell, Mismatch(key, "*", None, None, "duplicate-key"), "frame")
         for orphan in orphans:
             report._add_checked("WIN_RATE")
-            report._add_found(cell, orphan, "frame")
+            report._add_found(cell, orphan, "frame", _mom_inquiries(orphan, mom_cells))
 
         mismatches, checked = compare_cells_counted(p_cells, mom_cells)
         for metric, n in checked.items():
             report._add_checked(metric, n)
         for mismatch in mismatches:
-            report._add_found(cell, mismatch, "frame")
+            report._add_found(cell, mismatch, "frame", _mom_inquiries(mismatch, mom_cells))
 
         if cell.group_by and len(mom_df) > 0:
             kpis = mom.compute_kpis(mom_df, mom_df)
@@ -316,7 +329,9 @@ def reconcile(
             kpi_mismatches, kpi_checked = compare_cells_counted({(): p_totals}, {(): mom_totals})
             report._add_checked(KPI_ROW, sum(kpi_checked.values()))
             for mismatch in kpi_mismatches:
-                report._add_found(cell, mismatch, "compute_kpis")
+                report._add_found(
+                    cell, mismatch, "compute_kpis", _mom_inquiries(mismatch, {(): mom_totals})
+                )
     return report
 
 
@@ -360,7 +375,17 @@ def _write_detail(report: Report, out_dir: Path) -> Path:
     with path.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.writer(fh)
         writer.writerow(
-            ["month", "filter", "grouping", "key", "metric", "poseidon", "mom", "rule"]
+            [
+                "month",
+                "filter",
+                "grouping",
+                "key",
+                "metric",
+                "poseidon",
+                "mom",
+                "rule",
+                "mom_inquiries",
+            ]
         )
         for f in report.found:
             m = f.mismatch
@@ -375,6 +400,7 @@ def _write_detail(report: Report, out_dir: Path) -> Path:
                     "" if m.poseidon is None else m.poseidon,
                     "" if m.mom is None else m.mom,
                     rule,
+                    "" if f.mom_inquiries is None else f.mom_inquiries,
                 ]
             )
     return path

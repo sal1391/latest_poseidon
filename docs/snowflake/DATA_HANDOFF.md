@@ -10,7 +10,7 @@ It proves **mom-comparison's maths on the SQL its prompt asks for**. The script 
 
 It does **not** prove what any one past LLM-written query returned. No past query is replayed.
 
-WIN_RATE has no mom-comparison column. Its baseline is derived from mom-comparison's WON and INQUIRIES counts with the certified rule (no value when INQUIRIES is below 5). So WIN_RATE is not independent of those counts.
+WIN_RATE has no mom-comparison column. Its baseline is derived from mom-comparison's WON and INQUIRIES counts with the certified rule (no value when INQUIRIES is below 5; INQUIRIES within 0.000001 of 5 counts as 5, so float noise cannot flip the cutoff). So WIN_RATE is not independent of those counts.
 
 Nothing here writes to Snowflake. Every statement passes a SELECT/WITH-only guard.
 
@@ -141,15 +141,15 @@ The rows are VOLUME, GP, MARGIN, NUM_WON, NUM_INQUIRIES, NUM_LOST, WIN_RATE (der
 
 Per-group WIN_RATE is checked for single-column groupings only.
 
-**Tolerances.** Set by Carlos on 2026-12-10. "a" is Poseidon's value and "b" is mom-comparison's value.
+**Tolerances.** Set by Carlos on 2026-12-10; the count tolerance was changed on 2026-12-14 after the first live run. "a" is Poseidon's value and "b" is mom-comparison's value.
 
 | Metric | Rule |
 |---|---|
-| NUM_WON, NUM_INQUIRIES, NUM_LOST | Exactly equal. |
+| NUM_WON, NUM_INQUIRIES, NUM_LOST | The absolute difference is at most 0.000001 (the count columns are FLOAT; this absorbs summing-order noise and still catches any real miscount). |
 | VOLUME, GP | The absolute difference is at most 0.01. |
 | MARGIN, WIN_RATE | The absolute difference is at most 0.0001. |
 
-**Blanks.** A blank matches a blank. Poseidon blank against mom-comparison 0.0 matches only in two cases: MARGIN where VOLUME is 0 (mom-comparison's own divide guard), and WIN_RATE where INQUIRIES is below 5. Any other blank against a number is a mismatch.
+**Blanks.** A blank matches a blank. Poseidon blank against mom-comparison 0.0 matches only in two cases: MARGIN where VOLUME is 0 (mom-comparison's own divide guard), and WIN_RATE where INQUIRIES is below 5 (with the same 0.000001 allowance at the cutoff). Any other blank against a number is a mismatch.
 
 Never loosen a tolerance to make a run pass.
 
@@ -159,7 +159,7 @@ Paste the summary table and the `RESULT:` line into the sign-off, exactly as pri
 
 Never paste the detail file or anything from it. It holds real values.
 
-On FAIL, the detail CSV has the columns month, filter, grouping, key, metric, poseidon, mom, and rule. The operator opens it locally only. A real difference in the data's meaning goes to Carlos as a finding.
+On FAIL, the detail CSV has the columns month, filter, grouping, key, metric, poseidon, mom, rule and mom_inquiries (the mom-comparison INQUIRIES for that key, filled on WIN_RATE rows only, to show whether a mismatch sits on the cutoff). The operator opens it locally only. A real difference in the data's meaning goes to Carlos as a finding.
 
 ## 8. What to capture on failure
 

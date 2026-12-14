@@ -499,7 +499,7 @@ def test_one_gp_off_by_0_02_fails_with_detail_file_outside_repo(env, capsys):
     rows = list(csv.DictReader(files[0].open(newline="")))
     assert [r["metric"] for r in rows] == ["GP", "GP"]
     assert list(rows[0]) == [
-        "month", "filter", "grouping", "key", "metric", "poseidon", "mom", "rule",
+        "month", "filter", "grouping", "key", "metric", "poseidon", "mom", "rule", "mom_inquiries",
     ]  # fmt: skip
     assert {r["rule"] for r in rows} == {"abs<=0.01", "compute_kpis: abs<=0.01"}
     assert rows[0]["key"] == "SINGAPORE" or rows[1]["key"] == "SINGAPORE"
@@ -800,3 +800,29 @@ def test_real_session_adapter_through_cli_with_fake_connect(env, capsys, monkeyp
     )
     assert code == 0, capsys.readouterr().out
     assert len(connects) == 1
+
+
+def test_detail_csv_win_rate_rows_carry_mom_inquiries(env, capsys):
+    class DropsAll(FakeClient):
+        def run_breakdown_query(self, spec):
+            return BreakdownResult(spec.entity, spec.group_by, [])
+
+    world = World()
+    out_dir = env / "out"
+    code = run.cli(
+        ["--out-dir", str(out_dir)],
+        settings_factory=lambda: SimpleNamespace(data_backend="snowflake"),
+        client_factory=lambda s: DropsAll(world),
+        adapter_factory=lambda s: FakeAdapter(world),
+        mom_loader=lambda path: _mom(),
+        today=TODAY,
+    )
+    out = capsys.readouterr().out
+    assert code == 1
+    (path,) = out_dir.glob("reconcile-*.csv")
+    rows = list(csv.DictReader(path.open(newline="")))
+    assert "mom_inquiries" in rows[0]
+    win = [r for r in rows if r["metric"] == "WIN_RATE"]
+    assert win and all(r["mom_inquiries"] != "" and float(r["mom_inquiries"]) >= 5 for r in win)
+    assert all(r["mom_inquiries"] == "" for r in rows if r["metric"] != "WIN_RATE")
+    assert "mom_inquiries" not in out

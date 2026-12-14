@@ -24,7 +24,7 @@ def test_name_mapping_and_match():
     m = {K: {"VOLUME": 10.0, "WON": 3.0, "INQUIRIES": 8.0, "LOST": 5.0}}
     assert compare_cells(p, m) == []
     m[K]["LOST"] = 6.0
-    assert compare_cells(p, m) == [Mismatch(K, "NUM_LOST", 5, 6.0, "equal")]
+    assert compare_cells(p, m) == [Mismatch(K, "NUM_LOST", 5, 6.0, "abs<=1e-06")]
 
 
 def test_none_vs_zero_rules():
@@ -84,3 +84,23 @@ def test_counted_reports_pairs_compared_alongside_mismatches():
     assert mismatches == compare_cells(p, m)
     # every mismatch is a compared pair
     assert len(mismatches) <= sum(checked.values())
+
+
+def test_counts_absorb_float_noise_but_catch_real_miscounts():
+    for metric in ("NUM_WON", "NUM_INQUIRIES", "NUM_LOST"):
+        assert tolerance_ok(metric, 12.000000000001, 11.999999999999)
+        assert tolerance_ok(metric, 3, 3.0)
+        assert tolerance_ok(metric, 3, 3.0000009)
+        assert not tolerance_ok(metric, 3, 3.000002)
+        assert not tolerance_ok(metric, 3, 3.5)
+
+
+def test_derived_win_rate_cutoff_tolerates_noise_around_five():
+    # inquiries 4.9999999999 is within 1e-6 of 5: treated as 5, so WIN_RATE is derived and compared
+    near = {K: {"WON": 2.5, "INQUIRIES": 4.9999999999}}
+    assert compare_cells({K: {"WIN_RATE": 0.5}}, near) == []
+    assert [m.metric for m in compare_cells({K: {"WIN_RATE": None}}, near)] == ["WIN_RATE"]
+    # a genuinely small denominator still derives None
+    below = {K: {"WON": 2.5, "INQUIRIES": 4.99}}
+    assert compare_cells({K: {"WIN_RATE": None}}, below) == []
+    assert [m.rule for m in compare_cells({K: {"WIN_RATE": 0.5}}, below)] == ["number-vs-none"]
