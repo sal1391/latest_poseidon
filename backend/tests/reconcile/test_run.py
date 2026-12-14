@@ -666,7 +666,8 @@ def test_compute_kpis_keyerror_exits_2_value_safe(env, capsys):
 # -- the real rendered SQL through the live guards ----------------------------------------------
 
 
-def test_every_grid_shape_of_rendered_sql_passes_both_guards():
+def test_every_grid_shape_of_rendered_sql_passes_both_guards(monkeypatch):
+    monkeypatch.delenv("DEPLOY_MODE", raising=False)
     from poseidon.core.data.snowflake_client import assert_read_only
     from poseidon.scripts.reconcile.baseline import render_mom_sql
     from poseidon.scripts.reconcile.loader import load_mom
@@ -682,3 +683,120 @@ def test_every_grid_shape_of_rendered_sql_passes_both_guards():
             fixture_guard(session, sql)
             shapes += 1
     assert shapes == 12
+
+
+# -- final-review fixes -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "exc", [ImportError("x"), AttributeError("_compute_kpis"), SyntaxError("y")]
+)
+def test_loader_failures_of_any_type_are_setup_errors(env, capsys, exc):
+    def loader(path):
+        raise exc
+
+    code, client, _ = _cli(["--out-dir", str(env / "out")], loader=loader)
+    captured = capsys.readouterr()
+    assert code == 2
+    assert len(captured.err.strip().splitlines()) == 1
+    assert type(exc).__name__ in captured.err
+    assert not client.closed
+
+
+def test_out_dir_that_is_a_file_is_a_setup_error(env, capsys):
+    target = env / "afile"
+    target.write_text("x")
+    code, client, _ = _cli(["--out-dir", str(target)])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert len(captured.err.strip().splitlines()) == 1
+    assert "out-dir" in captured.err
+    assert not client.closed
+
+
+def test_error_file_write_failure_leaks_nothing(env, capsys, monkeypatch):
+    def broken(exc, out_dir):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(run, "_write_error", broken)
+    code, _, _ = _run_error_cli(env, adapter=_RaisingAdapter(World()))
+    captured = capsys.readouterr()
+    assert code == 2
+    assert LEAK not in captured.out + captured.err
+    assert captured.err.strip() == "RESULT: ERROR (RuntimeError, detail file not written)"
+
+
+def test_failing_close_does_not_lose_the_summary(env, capsys):
+    world = World()
+    client, adapter = FakeClient(world), FakeAdapter(world)
+
+    def boom():
+        raise RuntimeError(LEAK)
+
+    client.close = adapter.close = boom
+    code = run.cli(
+        ["--out-dir", str(env / "out")],
+        settings_factory=lambda: SimpleNamespace(data_backend="snowflake"),
+        client_factory=lambda s: client,
+        adapter_factory=lambda s: adapter,
+        mom_loader=lambda path: _mom(),
+        today=TODAY,
+    )
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "RESULT: PASS" in captured.out
+    assert LEAK not in captured.out + captured.err
+
+
+def test_cli_end_to_end_through_default_loader_on_fixture(env, capsys, monkeypatch):
+    monkeypatch.delenv("DEPLOY_MODE", raising=False)
+    world = World()
+    client = FakeClient(world)
+    adapter = FakeAdapter(world)
+    code = run.cli(
+        ["--out-dir", str(env / "out")],
+        settings_factory=lambda: SimpleNamespace(data_backend="snowflake"),
+        client_factory=lambda s: client,
+        adapter_factory=lambda s: adapter,
+        today=TODAY,
+    )
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "RESULT: PASS" in out
+    assert len(adapter.queries) == 48
+
+
+def test_real_session_adapter_through_cli_with_fake_connect(env, capsys, monkeypatch):
+    monkeypatch.delenv("DEPLOY_MODE", raising=False)
+    connects = []
+
+    class Cur:
+        description = [("VOLUME",), ("GP",), ("MARGIN",), ("WON",), ("INQUIRIES",), ("LOST",)]
+
+        def execute(self, q):
+            pass
+
+        def fetchall(self):
+            return []
+
+        def close(self):
+            pass
+
+    class Conn:
+        def cursor(self):
+            return Cur()
+
+        def close(self):
+            pass
+
+    adapter = run.SessionAdapter(_settings_ns(), connect=lambda **k: connects.append(k) or Conn())
+    world = World(empty=True)
+    code = run.cli(
+        ["--out-dir", str(env / "out")],
+        settings_factory=lambda: SimpleNamespace(data_backend="snowflake"),
+        client_factory=lambda s: FakeClient(world),
+        adapter_factory=lambda s: adapter,
+        today=TODAY,
+    )
+    assert code == 0, capsys.readouterr().out
+    assert len(connects) == 1

@@ -82,8 +82,11 @@ From `backend/`:
 ```powershell
 cd C:\Users\CSalgado\github\latest_poseidon\backend
 $env:MOM_COMPARISON_PATH = "C:\Users\CSalgado\github\mom_comparison_export"
+$env:DATA_BACKEND = "snowflake"
 .venv\Scripts\python.exe -m poseidon.scripts.reconcile_mom_comparison
 ```
+
+`DATA_BACKEND` set in the shell overrides `backend/.env` for this window only.
 
 Optional: `--out-dir DIR` sets the folder for the output files. The default is the `poseidon\reconcile` folder under `$env:LOCALAPPDATA`. A folder inside the repository is refused.
 
@@ -109,7 +112,7 @@ A run that stops part way (a Snowflake error, for example) prints one stderr lin
 
 The full message is in the `reconcile-error-<timestamp>.txt` file in the out-dir. That file may quote data. Open it locally only, and never paste it.
 
-The stdout of a normal run looks like this. It shows counts only, never a value or a customer or port name. The numbers below are illustrative row counts from a test run, not data.
+The stdout of a normal run looks like this. The script itself prints counts only, never a value or a customer or port name; the Snowflake connector may print its own sign-in messages (such as a login URL line) or warnings, so paste only the table and the RESULT line. The numbers below are illustrative row counts from a test run, not data.
 
     months: 2026-11, 2026-10, 2026-09, 2025-11
     filters: all, deal-type

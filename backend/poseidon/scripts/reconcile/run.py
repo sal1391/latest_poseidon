@@ -401,6 +401,13 @@ def _print_summary(report: Report) -> None:
         )
 
 
+def _close_quietly(resource: Any) -> None:
+    try:
+        resource.close()
+    except Exception:  # a dead session may fail to close; it is dropped either way
+        pass
+
+
 def cli(
     argv: Sequence[str] | None = None,
     *,
@@ -427,14 +434,19 @@ def cli(
         if getattr(settings, "data_backend", None) != "snowflake":
             raise SetupError("DATA_BACKEND must be 'snowflake' (e.g. in backend/.env)")
         out_dir = _resolve_out_dir(args.out_dir)
+        try:
+            out_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise SetupError(f"--out-dir cannot be created ({type(exc).__name__})") from None
         if mom_loader is None:
             from poseidon.scripts.reconcile.loader import load_mom
 
             mom_loader = load_mom
         try:
             mom = mom_loader(mom_path)
-        except RuntimeError as exc:
-            raise SetupError(f"cannot load mom-comparison: {exc}") from None
+        except Exception as exc:  # a refreshed export can fail in many ways
+            reason = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
+            raise SetupError(f"cannot load mom-comparison: {reason}") from None
     except SetupError as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -452,14 +464,22 @@ def cli(
         print("note: a browser sign-in tab may open (one per connection)")
         report = reconcile(client, mom, adapter, cells)
     except Exception as exc:  # R20: nothing after setup may escape as a traceback
-        detail = _write_error(exc, out_dir)
         errno = getattr(exc, "errno", None)
-        suffix = "" if errno is None else f" errno {errno}"
-        print(f"RESULT: ERROR ({type(exc).__name__}{suffix}, detail in {detail})", file=sys.stderr)
-        return 2
+        label = type(exc).__name__ + ("" if errno is None else f" errno {errno}")
+        try:
+            detail = f"detail in {_write_error(exc, out_dir)}"
+        except Exception:  # a failure here must not chain the original (value-bearing) traceback
+            detail = "detail file not written"
+        # not raised from inside the handler's scope: no chained traceback
+        error_line = f"RESULT: ERROR ({label}, {detail})"
+    else:
+        error_line = None
     finally:
-        adapter.close()
-        client.close()
+        _close_quietly(adapter)
+        _close_quietly(client)
+    if error_line is not None:
+        print(error_line, file=sys.stderr)
+        return 2
 
     _print_summary(report)
     if not report.found:
