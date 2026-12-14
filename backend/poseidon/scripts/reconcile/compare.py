@@ -62,12 +62,24 @@ def _none_matches_zero(metric: str, mom_value: float | None, mom: dict) -> bool:
     return False
 
 
-def compare_cells(
+def compare_cells_counted(
     poseidon: dict[tuple, dict[str, float | None]],
     mom: dict[tuple, dict[str, float | None]],
-) -> list[Mismatch]:
+) -> tuple[list[Mismatch], dict[str, int]]:
+    """The mismatches plus, per Poseidon metric name, how many (key, metric) pairs were compared.
+
+    A pair is compared when it is in a Poseidon cell, or is a metric mom carries for a key only
+    mom has; a key-set mismatch counts as compared too.
+    """
     out: list[Mismatch] = []
+    checked: dict[str, int] = {}
+
+    def count(metric: str) -> None:
+        checked[metric] = checked.get(metric, 0) + 1
+
     for key, p_cells in poseidon.items():
+        for metric in p_cells:
+            count(metric)
         if key not in mom:
             out += [Mismatch(key, m, _norm(v), None, "key-set") for m, v in p_cells.items()]
             continue
@@ -88,9 +100,15 @@ def compare_cells(
     for key, raw in mom.items():
         if key not in poseidon:
             cells = _mom_cells(raw)
-            out += [
-                Mismatch(key, m, None, cells[m], "key-set")
-                for m in MOM_TO_POSEIDON.values()
-                if m in cells
-            ]
-    return out
+            for m in MOM_TO_POSEIDON.values():
+                if m in cells:
+                    count(m)
+                    out.append(Mismatch(key, m, None, cells[m], "key-set"))
+    return out, checked
+
+
+def compare_cells(
+    poseidon: dict[tuple, dict[str, float | None]],
+    mom: dict[tuple, dict[str, float | None]],
+) -> list[Mismatch]:
+    return compare_cells_counted(poseidon, mom)[0]

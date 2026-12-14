@@ -65,3 +65,22 @@ def test_win_rate_derived_with_guard():
     assert compare_cells({K: {"WIN_RATE": 0.25}}, small)
     # no WIN_RATE entry in the Poseidon dict means not checked
     assert compare_cells({K: {"NUM_WON": 1}}, small) == []
+
+
+def test_counted_reports_pairs_compared_alongside_mismatches():
+    from poseidon.scripts.reconcile.compare import compare_cells_counted
+
+    k2, k3 = ("PORT B",), ("PORT C",)
+    p = {
+        K: {"VOLUME": 10.0, "NUM_WON": 3, "WIN_RATE": None},
+        k2: {"VOLUME": 1.0},  # key only Poseidon has
+    }
+    m = {
+        K: {"VOLUME": 10.5, "WON": 3.0, "INQUIRIES": 2.0},
+        k3: {"VOLUME": 4.0, "GP": 1.0},  # key only mom has: the metrics it carries
+    }
+    mismatches, checked = compare_cells_counted(p, m)
+    assert checked == {"VOLUME": 3, "NUM_WON": 1, "WIN_RATE": 1, "GP": 1}
+    assert mismatches == compare_cells(p, m)
+    # every mismatch is a compared pair
+    assert len(mismatches) <= sum(checked.values())
