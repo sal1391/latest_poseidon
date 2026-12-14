@@ -30,6 +30,20 @@ class Mismatch:
     rule: str
 
 
+@dataclass(frozen=True)
+class Boundary:
+    """Poseidon WIN_RATE None where mom has a number and its inquiries sit on the cutoff.
+
+    Known defect of the certified ``HAVING SUM("#_INQUIRIES") >= 5`` on a FLOAT column: a group
+    of exactly 5 can sum to 4.9999999999 and be dropped. Reported, not a mismatch (Carlos,
+    2026-12-14).
+    """
+
+    key: tuple
+    mom: float
+    mom_inquiries: float
+
+
 def tolerance_ok(metric: str, a: float, b: float) -> bool:
     if metric in COUNT_METRICS:
         return abs(float(a) - float(b)) <= COUNT_TOLERANCE
@@ -65,16 +79,18 @@ def _none_matches_zero(metric: str, mom_value: float | None, mom: dict) -> bool:
     return False
 
 
-def compare_cells_counted(
+def compare_cells_full(
     poseidon: dict[tuple, dict[str, float | None]],
     mom: dict[tuple, dict[str, float | None]],
-) -> tuple[list[Mismatch], dict[str, int]]:
-    """The mismatches plus, per Poseidon metric name, how many (key, metric) pairs were compared.
+) -> tuple[list[Mismatch], dict[str, int], list[Boundary]]:
+    """The mismatches, the boundary cases (not mismatches), and per Poseidon metric name how
+    many (key, metric) pairs were compared.
 
     A pair is compared when it is in a Poseidon cell, or is a metric mom carries for a key only
     mom has; a key-set mismatch counts as compared too.
     """
     out: list[Mismatch] = []
+    boundary: list[Boundary] = []
     checked: dict[str, int] = {}
 
     def count(metric: str) -> None:
@@ -94,6 +110,14 @@ def compare_cells_counted(
             if p is None:
                 if _none_matches_zero(metric, m, m_cells):
                     continue
+                inq = m_cells.get("NUM_INQUIRIES")
+                if (
+                    metric == "WIN_RATE"
+                    and inq is not None
+                    and abs(inq - MIN_INQUIRIES_FOR_WIN_RATE) <= COUNT_TOLERANCE
+                ):
+                    boundary.append(Boundary(key, m, inq))
+                    continue
                 out.append(Mismatch(key, metric, p, m, "none-vs-number"))
             elif m is None:
                 out.append(Mismatch(key, metric, p, m, "number-vs-none"))
@@ -108,7 +132,14 @@ def compare_cells_counted(
                 if m in cells:
                     count(m)
                     out.append(Mismatch(key, m, None, cells[m], "key-set"))
-    return out, checked
+    return out, checked, boundary
+
+
+def compare_cells_counted(
+    poseidon: dict[tuple, dict[str, float | None]],
+    mom: dict[tuple, dict[str, float | None]],
+) -> tuple[list[Mismatch], dict[str, int]]:
+    return compare_cells_full(poseidon, mom)[:2]
 
 
 def compare_cells(

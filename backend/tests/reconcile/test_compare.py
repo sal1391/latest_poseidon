@@ -99,8 +99,41 @@ def test_derived_win_rate_cutoff_tolerates_noise_around_five():
     # inquiries 4.9999999999 is within 1e-6 of 5: treated as 5, so WIN_RATE is derived and compared
     near = {K: {"WON": 2.5, "INQUIRIES": 4.9999999999}}
     assert compare_cells({K: {"WIN_RATE": 0.5}}, near) == []
-    assert [m.metric for m in compare_cells({K: {"WIN_RATE": None}}, near)] == ["WIN_RATE"]
+    # Poseidon None on the cutoff is the known boundary case, reported separately (Carlos)
+    assert compare_cells({K: {"WIN_RATE": None}}, near) == []
     # a genuinely small denominator still derives None
     below = {K: {"WON": 2.5, "INQUIRIES": 4.99}}
     assert compare_cells({K: {"WIN_RATE": None}}, below) == []
     assert [m.rule for m in compare_cells({K: {"WIN_RATE": 0.5}}, below)] == ["number-vs-none"]
+
+
+def test_poseidon_none_at_the_five_inquiry_cutoff_is_boundary_not_mismatch():
+    from poseidon.scripts.reconcile.compare import Boundary, compare_cells_full
+
+    near = {K: {"WON": 2.0, "INQUIRIES": 4.9999999999}}
+    mismatches, checked, boundary = compare_cells_full({K: {"WIN_RATE": None}}, near)
+    assert mismatches == []
+    assert checked == {"WIN_RATE": 1}
+    assert len(boundary) == 1
+    assert boundary[0] == Boundary(K, boundary[0].mom, 4.9999999999)
+    assert abs(boundary[0].mom - 0.4) < 1e-9
+
+
+def test_poseidon_none_with_plenty_of_inquiries_is_still_a_mismatch():
+    from poseidon.scripts.reconcile.compare import compare_cells_full
+
+    mismatches, _, boundary = compare_cells_full(
+        {K: {"WIN_RATE": None}}, {K: {"WON": 2.0, "INQUIRIES": 7.0}}
+    )
+    assert [m.rule for m in mismatches] == ["none-vs-number"]
+    assert boundary == []
+
+
+def test_poseidon_number_vs_mom_none_is_still_a_mismatch_at_the_cutoff():
+    from poseidon.scripts.reconcile.compare import compare_cells_full
+
+    mismatches, _, boundary = compare_cells_full(
+        {K: {"WIN_RATE": 0.4}}, {K: {"WON": 2.0, "INQUIRIES": 4.99}}
+    )
+    assert [m.rule for m in mismatches] == ["number-vs-none"]
+    assert boundary == []

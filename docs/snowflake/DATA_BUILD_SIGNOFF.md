@@ -28,11 +28,13 @@ Return this file, filled in. The steps are in `docs/snowflake/DATA_HANDOFF.md` (
     | NUM_INQUIRIES | | | |
     | NUM_LOST | | | |
     | WIN_RATE (derived from mom-comparison counts) | | | |
+    | WIN_RATE at the 5-inquiry cutoff (known certified-HAVING defect) | (count) | | |
     | compute_kpis re-check | | | |
     | duplicate keys | | | |
 
   - RESULT line (exactly as printed):
   - Pass / fail:
+  - Known finding: certified HAVING >= 5 on FLOAT inquiries (boundary count above); fix queued for a certification PR
   - Notes:
 
 No metric values, customer names or credentials are recorded in this file.

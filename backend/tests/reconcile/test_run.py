@@ -826,3 +826,69 @@ def test_detail_csv_win_rate_rows_carry_mom_inquiries(env, capsys):
     assert win and all(r["mom_inquiries"] != "" and float(r["mom_inquiries"]) >= 5 for r in win)
     assert all(r["mom_inquiries"] == "" for r in rows if r["metric"] != "WIN_RATE")
     assert "mom_inquiries" not in out
+
+
+# -- Win Rate cutoff-boundary row ---------------------------------------------------------------
+
+
+@pytest.fixture
+def exactly_five(monkeypatch):
+    """BETA MARINE gets exactly 5 inquiries, so its per-customer Win Rate sits on the cutoff."""
+    atoms = [(*a[:7], 5) if a[1] == "BETA MARINE" else a for a in ATOMS]
+    monkeypatch.setattr(sys.modules[__name__], "ATOMS", atoms)
+
+
+class _CutoffClient(FakeClient):
+    """Drops BETA MARINE from the Win Rate breakdown, like the certified HAVING on FLOAT noise."""
+
+    def run_breakdown_query(self, spec):
+        result = super().run_breakdown_query(spec)
+        result.rows[:] = [r for r in result.rows if r.key != "BETA MARINE"]
+        return result
+
+
+def _cutoff_cli(env):
+    world = World()
+    return run.cli(
+        ["--out-dir", str(env / "out")],
+        settings_factory=lambda: SimpleNamespace(data_backend="snowflake"),
+        client_factory=lambda s: _CutoffClient(world),
+        adapter_factory=lambda s: FakeAdapter(world),
+        mom_loader=lambda path: _mom(),
+        today=TODAY,
+    )
+
+
+def test_cli_boundary_only_passes_with_row_and_detail_line(env, capsys, exactly_five):
+    code = _cutoff_cli(env)
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "RESULT: PASS" in out
+    label = "WIN_RATE at the 5-inquiry cutoff (known certified-HAVING defect)"
+    lines = out.splitlines()
+    i = next(n for n, line in enumerate(lines) if line.startswith("WIN_RATE (derived"))
+    assert lines[i + 1].startswith(label)
+    # 4 months, CUST_NM grouping, unfiltered (BETA MARINE is deal type B)
+    assert lines[i + 1].split()[-1] == "4"
+    checked, matched, mismatched = lines[i].split()[-3:]
+    assert int(checked) == int(matched) + 4 and mismatched == "0"
+    assert lines[-1].startswith("boundary detail in ")
+    assert out.index("RESULT: PASS") < out.index("boundary detail in ")
+    visible = out.split("boundary detail in ")[0]
+    for fragment in ("12345", "2500.25", "800.5", "BETA MARINE", "ACME", "SINGAPORE"):
+        assert fragment not in visible
+    (path,) = (env / "out").glob("reconcile-*.csv")
+    rows = list(csv.DictReader(path.open(newline="")))
+    assert len(rows) == 4
+    assert {r["rule"] for r in rows} == {"win-rate-cutoff-boundary"}
+    assert {r["key"] for r in rows} == {"BETA MARINE"}
+    assert all(float(r["mom_inquiries"]) == 5.0 and r["poseidon"] == "" for r in rows)
+    assert lines[-1].endswith(str(path))
+
+
+def test_cli_without_boundary_has_zero_row_and_no_detail_line(env, capsys):
+    code, _, _ = _cli(["--out-dir", str(env / "out")])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "boundary detail in" not in out
+    assert "WIN_RATE at the 5-inquiry cutoff (known certified-HAVING defect)" in out

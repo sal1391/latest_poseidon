@@ -37,7 +37,12 @@ from poseidon.core.data.specs import (
     PeriodWindow,
 )
 from poseidon.scripts.reconcile.baseline import render_mom_sql
-from poseidon.scripts.reconcile.compare import Mismatch, compare_cells_counted
+from poseidon.scripts.reconcile.compare import (
+    Boundary,
+    Mismatch,
+    compare_cells_counted,
+    compare_cells_full,
+)
 from poseidon.scripts.reconcile.loader import MomFunctions
 
 ENTITY = "MARINE_SALES_PLANNING_V"
@@ -54,6 +59,8 @@ GROUPINGS: tuple[tuple[str, ...], ...] = (
 )
 SIX_METRICS = ("VOLUME", "GP", "MARGIN", "NUM_WON", "NUM_INQUIRIES", "NUM_LOST")
 SUMMARY_METRICS = (*SIX_METRICS, "WIN_RATE")
+BOUNDARY_ROW = "WIN_RATE at the 5-inquiry cutoff (known certified-HAVING defect)"
+BOUNDARY_RULE = "win-rate-cutoff-boundary"
 KPI_ROW = "compute_kpis re-check"
 DUP_ROW = "duplicate keys"
 _KPI_TO_MOM = (
@@ -116,14 +123,22 @@ class Found:
     mom_inquiries: float | None = None  # mom-side INQUIRIES for a WIN_RATE mismatch (local CSV)
 
 
+@dataclass(frozen=True)
+class BoundaryFound:
+    cell: Cell
+    boundary: Boundary
+
+
 @dataclass
 class Report:
     checked: dict[str, int] = field(default_factory=dict)
     mismatched: dict[str, int] = field(default_factory=dict)
     found: list[Found] = field(default_factory=list)
+    boundary: list[BoundaryFound] = field(default_factory=list)
 
     def matched(self, bucket: str) -> int:
-        return self.checked.get(bucket, 0) - self.mismatched.get(bucket, 0)
+        n = self.checked.get(bucket, 0) - self.mismatched.get(bucket, 0)
+        return n - len(self.boundary) if bucket == "WIN_RATE" else n
 
     def _add_checked(self, bucket: str, n: int = 1) -> None:
         self.checked[bucket] = self.checked.get(bucket, 0) + n
@@ -316,7 +331,8 @@ def reconcile(
             report._add_checked("WIN_RATE")
             report._add_found(cell, orphan, "frame", _mom_inquiries(orphan, mom_cells))
 
-        mismatches, checked = compare_cells_counted(p_cells, mom_cells)
+        mismatches, checked, boundary = compare_cells_full(p_cells, mom_cells)
+        report.boundary += [BoundaryFound(cell, b) for b in boundary]
         for metric, n in checked.items():
             report._add_checked(metric, n)
         for mismatch in mismatches:
@@ -403,6 +419,20 @@ def _write_detail(report: Report, out_dir: Path) -> Path:
                     "" if f.mom_inquiries is None else f.mom_inquiries,
                 ]
             )
+        for b in report.boundary:
+            writer.writerow(
+                [
+                    b.cell.month.strftime("%Y-%m"),
+                    "all" if b.cell.deal_types is None else ",".join(b.cell.deal_types),
+                    "+".join(b.cell.group_by) or "TOTAL",
+                    " | ".join(b.boundary.key),
+                    "WIN_RATE",
+                    "",
+                    b.boundary.mom,
+                    BOUNDARY_RULE,
+                    b.boundary.mom_inquiries,
+                ]
+            )
     return path
 
 
@@ -416,11 +446,18 @@ def _write_error(exc: BaseException, out_dir: Path) -> Path:
 
 
 def _print_summary(report: Report) -> None:
-    rows = [(_LABELS.get(m, m), m) for m in SUMMARY_METRICS]
+    rows = []
+    for m in SUMMARY_METRICS:
+        rows.append((_LABELS.get(m, m), m))
+        if m == "WIN_RATE":
+            rows.append((BOUNDARY_ROW, BOUNDARY_ROW))
     rows += [(KPI_ROW, KPI_ROW), (DUP_ROW, DUP_ROW)]
     width = max(len(label) for label, _ in rows)
     print(f"{'metric':<{width}}  {'checked':>8}  {'matched':>8}  {'mismatched':>10}")
     for label, bucket in rows:
+        if bucket == BOUNDARY_ROW:
+            print(f"{label:<{width}}  {len(report.boundary):>8}  {'':>8}  {'':>10}".rstrip())
+            continue
         print(
             f"{label:<{width}}  {report.checked.get(bucket, 0):>8}  "
             f"{report.matched(bucket):>8}  {report.mismatched.get(bucket, 0):>10}"
@@ -510,6 +547,8 @@ def cli(
     _print_summary(report)
     if not report.found:
         print("RESULT: PASS")
+        if report.boundary:
+            print(f"boundary detail in {_write_detail(report, out_dir)}")
         return 0
     detail = _write_detail(report, out_dir)
     print(f"RESULT: FAIL ({len(report.found)} mismatches, detail in {detail})")

@@ -121,14 +121,18 @@ The stdout of a normal run looks like this. The script itself prints counts only
     metric                                          checked   matched  mismatched
     VOLUME                                               96        96           0
     ...
-    WIN_RATE (derived from mom-comparison counts)        72        72           0
+    WIN_RATE (derived from mom-comparison counts)        72        68           0
+    WIN_RATE at the 5-inquiry cutoff (known certified-HAVING defect)     4
     compute_kpis re-check                               240       240           0
     duplicate keys                                       96        96           0
     RESULT: PASS
+    boundary detail in <path>
 
-The rows are VOLUME, GP, MARGIN, NUM_WON, NUM_INQUIRIES, NUM_LOST, WIN_RATE (derived from mom-comparison counts), compute_kpis re-check, and duplicate keys. On FAIL, the last line is:
+The rows are VOLUME, GP, MARGIN, NUM_WON, NUM_INQUIRIES, NUM_LOST, WIN_RATE (derived from mom-comparison counts), the cutoff row, compute_kpis re-check, and duplicate keys. On FAIL, the last line is:
 
     RESULT: FAIL (<n> mismatches, detail in <path>)
+
+**The cutoff row.** `WIN_RATE at the 5-inquiry cutoff (known certified-HAVING defect)` is a count, not a mismatch. It counts groups where Poseidon has no Win Rate but mom-comparison has one, and mom-comparison's INQUIRIES is within 0.000001 of 5. This is a known defect in the certified query: its `HAVING SUM("#_INQUIRIES") >= 5` runs on a FLOAT column, so a group with exactly 5 inquiries can sum to 4.9999999999 and be dropped. The fix is queued for a certification PR. These cases do not change PASS or FAIL. The WIN_RATE row's checked count includes them (checked = matched + mismatched + cutoff), and its matched count excludes them. When there are any, the script writes the detail CSV and prints a last line `boundary detail in <path>`; that line holds no values.
 
 ## 6. What the run checks
 
@@ -155,15 +159,15 @@ Never loosen a tolerance to make a run pass.
 
 ## 7. What to paste and what to keep local
 
-Paste the summary table and the `RESULT:` line into the sign-off, exactly as printed.
+Paste the summary table (including the cutoff row) and the `RESULT:` line into the sign-off, exactly as printed.
 
 Never paste the detail file or anything from it. It holds real values.
 
-On FAIL, the detail CSV has the columns month, filter, grouping, key, metric, poseidon, mom, rule and mom_inquiries (the mom-comparison INQUIRIES for that key, filled on WIN_RATE rows only, to show whether a mismatch sits on the cutoff). The operator opens it locally only. A real difference in the data's meaning goes to Carlos as a finding.
+The detail CSV (written on FAIL, and on PASS when there are cutoff cases, whose rows carry the rule `win-rate-cutoff-boundary`) has the columns month, filter, grouping, key, metric, poseidon, mom, rule and mom_inquiries (the mom-comparison INQUIRIES for that key, filled on WIN_RATE rows only, to show whether a mismatch sits on the cutoff). The operator opens it locally only. A real difference in the data's meaning goes to Carlos as a finding.
 
 ## 8. What to capture on failure
 
-1. The stdout summary table and the `RESULT:` line. Paste these into the sign-off.
+1. The stdout summary table (including the cutoff row) and the `RESULT:` line. Paste these into the sign-off.
 2. The exit code (`$LASTEXITCODE`).
 3. For ERROR, the one stderr line only. The `reconcile-error-<timestamp>.txt` file stays local.
 4. For FAIL, the number of mismatches. The detail CSV stays local.
