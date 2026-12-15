@@ -226,7 +226,7 @@ entities:
       WIN_RATE:
         sql: SUM("#_FIXTURES") / NULLIF(SUM("#_INQUIRIES"), 0)
         kind: ratio
-        rule: Diagnostic-only ratio; add HAVING SUM("#_INQUIRIES") >= 5 to filter noise. Defined in the SiS/table-chatbot docs; absent from segments/marine.yml.
+        rule: Diagnostic-only ratio; add HAVING CAST(SUM("#_INQUIRIES") AS NUMERIC(38,6)) >= 5 to filter noise (the column is FLOAT, so the sum is rounded to 6 decimals before the cutoff). Defined in the SiS/table-chatbot docs; absent from segments/marine.yml.
         depends_on: ["#_FIXTURES", "#_INQUIRIES"]
     disambiguations:
       - columns: [VESSEL_DASHBOARD_SHIPTYPE_GRP, CUST_DASHBOARD_SHIPTYPE_GRP]

@@ -95,7 +95,7 @@ def test_win_rate_appends_having_guard_postgres():
         'SELECT SUM("#_FIXTURES") / NULLIF(SUM("#_INQUIRIES"), 0) AS "WIN_RATE"\n'
         "FROM synthetic.marine_sales_planning_v\n"
         "WHERE LIFT_ETA_DATE >= %s AND LIFT_ETA_DATE < %s\n"
-        'HAVING SUM("#_INQUIRIES") >= 5')
+        'HAVING CAST(SUM("#_INQUIRIES") AS NUMERIC(38,6)) >= 5')
     assert params == [dt.date(2026, 4, 1), dt.date(2026, 5, 1)]
 
 
@@ -119,6 +119,18 @@ def test_six_metric_summary_snowflake():
         'SUM("#_INQUIRIES") - SUM("#_FIXTURES") AS "NUM_LOST"\n'
         "FROM SANDBOX.MCA.MARINE_SALES_PLANNING_V\n"
         "WHERE LIFT_ETA_DATE >= %s AND LIFT_ETA_DATE < %s")
+    assert params == [dt.date(2026, 4, 1), dt.date(2026, 5, 1)]
+
+
+def test_win_rate_appends_having_guard_snowflake():
+    """The float-safe guard text is identical on both dialects (D89)."""
+    spec = MetricQuerySpec(
+        entity="MARINE_SALES_PLANNING_V",
+        metrics=("WIN_RATE",),
+        period=APRIL,
+    )
+    sql, params = qb.build_metric_query(spec, "snowflake")
+    assert sql.splitlines()[-1] == 'HAVING CAST(SUM("#_INQUIRIES") AS NUMERIC(38,6)) >= 5'
     assert params == [dt.date(2026, 4, 1), dt.date(2026, 5, 1)]
 
 
@@ -230,7 +242,7 @@ def test_breakdown_win_rate_appends_having_guard_postgres():
         "FROM synthetic.marine_sales_planning_v\n"
         "WHERE LIFT_ETA_DATE >= %s AND LIFT_ETA_DATE < %s\n"
         "GROUP BY 1\n"
-        'HAVING SUM("#_INQUIRIES") >= 5\n'
+        'HAVING CAST(SUM("#_INQUIRIES") AS NUMERIC(38,6)) >= 5\n'
         'ORDER BY "WIN_RATE" DESC NULLS LAST\n'
         "LIMIT %s")
     assert params == [dt.date(2026, 4, 1), dt.date(2026, 5, 1), 5]
