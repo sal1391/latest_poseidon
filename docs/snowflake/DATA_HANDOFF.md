@@ -101,7 +101,7 @@ $LASTEXITCODE
 | Exit code | Meaning |
 |---|---|
 | `0` | PASS: every checked cell matched. |
-| `1` | FAIL: at least one mismatch. |
+| `1` | FAIL: at least one mismatch or Win Rate cutoff case. |
 | `2` | Setup problem, or the run stopped part way. |
 
 A setup problem prints one line on stderr that names what is missing. For example, a missing extra prints `install the reconcile extra`. If that appears, go back to section 2, step 2.
@@ -172,7 +172,7 @@ The detail CSV (written on FAIL, including cutoff cases, whose rows carry the ru
 1. The stdout summary table (including the cutoff row) and the `RESULT:` line. Paste these into the sign-off.
 2. The exit code (`$LASTEXITCODE`).
 3. For ERROR, the one stderr line only. The `reconcile-error-<timestamp>.txt` file stays local.
-4. For FAIL, the number of mismatches. The detail CSV stays local.
+4. For FAIL, the number of mismatches and of Win Rate cutoff cases. The detail CSV stays local.
 
 ## 9. Where to record the result
 

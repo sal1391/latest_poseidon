@@ -548,13 +548,19 @@ def _guard_keeps(values: list[float | None]) -> bool:
             return cur.fetchone() is not None
 
 
+def _pg_sum(values: list[float | None]) -> float | None:
+    """Postgres's own SUM of these inquiry values (float8, as the column is)."""
+    rows = ", ".join(["(%s::double precision)"] * len(values))
+    sql = f'SELECT SUM("#_INQUIRIES") FROM (VALUES {rows}) AS t("#_INQUIRIES")'
+    with psycopg.connect(normalize_dsn(_DSN), connect_timeout=CONNECT_TIMEOUT_SECONDS) as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, values)
+            return cur.fetchone()[0]
+
+
 def test_win_rate_guard_keeps_five_inquiries_lost_to_float_noise():
     values = [0.1] * 50
-    # Sequential add, as Postgres does it (Python's sum() is compensated since 3.12).
-    total = 0.0
-    for v in values:
-        total += v
-    assert total < 5  # the float noise this guard exists for
+    assert _pg_sum(values) < 5  # Postgres's float8 SUM shows the noise this guard exists for
     assert _guard_keeps(values)
 
 
