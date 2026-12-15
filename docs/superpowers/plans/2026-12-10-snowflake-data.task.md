@@ -35,6 +35,11 @@ Never paste a token, password or key into this file.
       Carlos changed the count rule to `|a - b| <= 0.000001` (FLOAT counts) and chose a visible
       row for the 74 Win Rate blanks at exactly 5 inquiries (certified HAVING defect, fix queued).
 
+- [x] 5. PR 3 (2026-12-15): certified Win Rate guard is now
+      `HAVING CAST(SUM("#_INQUIRIES") AS NUMERIC(38,6)) >= 5` (D89, Carlos certified the ontology
+      rule text). Live rerun at `2b34a3e`: RESULT: PASS, cutoff row 0, WIN_RATE 6179/6179.
+      Carlos to mirror the new ontology rule line into the WFS workspace.
+
 ## Recorded results
 
 - mom-comparison app: `SANDBOX.MCA.MOM_COMPARISON`, owner role `CDP_SF_MCA_SANDBOX`,
@@ -62,36 +67,52 @@ Never paste a token, password or key into this file.
   - One run is ~150 queries and ~3 minutes after sign-in; the harness's own connection may
     reuse the cached sign-in.
 
-## Handoff prompt for the next chat (PR 3: certified Win Rate HAVING fix)
+- Walkthrough lessons (PR 3):
+  - The live reconciliation needs `DATABASE_URL` in the shell (any valid DSN; it never touches
+    Postgres). Without it the run exits 2 with `cannot build Settings (ValidationError)` before
+    sign-in. The CLAUDE.md command now sets it.
+  - Python 3.12+ `sum()` of floats is compensated (0.1 x 50 is exactly 5.0), so a test that proves
+    SQL float noise must ask the database for its own SUM, not Python.
+  - Docker Desktop may be stopped at session start; `infra-db-1` (5434) then needs `docker start`.
+  - The grid's checked count can move by a group between days (16354 -> 16353): live data changes.
 
-Paste this into a new chat once PR 2 (`feature/snowflake-reconciliation`) is merged:
+## Handoff prompt for the next chat (SPCS + Snowflake Postgres deploy)
+
+Paste this into a new chat once PR 3 (`fix/win-rate-having-float`) is merged:
 
 ```
-You are Fable, supervising PR 3 of Poseidon's real-data work: the certified Win Rate HAVING fix.
-You design, dispatch and review; you never write implementation code.
+You are Fable, supervising the next phase of Poseidon's path to a first real deployment: the SPCS +
+Snowflake Postgres deploy. You design, dispatch and review; you never write implementation code.
 
 Repo: C:\Users\CSalgado\github\latest_poseidon (Windows 11, PowerShell; Bash tool available).
-Read CLAUDE.md first; its Gotchas and Frozen surfaces are binding. This PR touches a FROZEN
-surface (the query builder's certified SQL), so it starts with superpowers:brainstorming and a
-plan Carlos approves; contracts and snapshots change only with a reviewed diff.
+Read CLAUDE.md first; its Gotchas and Frozen surfaces are binding. Read
+docs/architecture/07-infrastructure.md (sections 3-6) and the decision log in
+docs/architecture/00-overview.md (D20, D22, D40, D68, D79, D84, D87-D89) before proposing anything.
 
 State:
-- PR 1 (SnowflakeDataClient, D87) and PR 2 (mom-comparison reconciliation, D88) are merged.
-  The reconciliation PASSED on 2026-12-14 (docs/snowflake/DATA_BUILD_SIGNOFF.md).
-- The defect: `HAVING SUM("#_INQUIRIES") >= 5` (query_builder `_SMALL_SAMPLE_HAVING`) runs on a
-  FLOAT column, so a group of exactly 5 inquiries can sum to 4.9999999999 and lose its Win Rate.
-  74 such groups in the reconciliation grid; the harness reports them on the row "WIN_RATE at the
-  5-inquiry cutoff (known certified-HAVING defect)".
-- Questions for Carlos in brainstorming: the fix shape (e.g. ROUND(SUM(...), 6) >= 5 vs a small
-  epsilon) on both dialects; whether WIN_RATE's NULLIF/division also needs it; what the
-  ontology rule text says after certification; whether the reconciliation then drops the
-  boundary row (expected: count 0, row kept as a regression guard).
-- Progress and lessons: docs/superpowers/plans/2026-12-10-snowflake-data.task.md (this file).
+- Real data is done: PR 1 (SnowflakeDataClient, D87), PR 2 (mom-comparison reconciliation, D88)
+  and PR 3 (float-safe certified Win Rate guard, D89) are merged. The reconciliation PASSED on
+  2026-12-15 with the cutoff row at 0 (docs/snowflake/DATA_BUILD_SIGNOFF.md).
+- Nothing is deployed. The app's AI is Snowflake Cortex over the REST Messages endpoint (D40, D79;
+  Carlos, 2026-12-14: never Bedrock); its first live run belongs to this phase.
+- Known from Carlos (2026-12-10): compute pools exist (shared CP_SHARED_CPU_X64_S is the likely
+  home; USAGE for a Poseidon service unconfirmed); a Snowflake Postgres instance exists in AWS
+  us-east-1 (hostname kept out of notes). Open: Poseidon's database/user on that instance; whether
+  its backups meet RPO 24h / RTO next business day; the Snowflake secret for the data token
+  (deferred from PR 1).
+- Carlos owes: mirroring the D89 ontology rule line into the WFS workspace.
+- Progress and lessons: docs/superpowers/plans/2026-12-10-snowflake-data.task.md.
 
-Branch: git checkout -b fix/win-rate-having-float main (after pulling main).
-Model split: decided in the plan (default: Sonnet implements, Fable reviews, Opus final review).
-Live check: rerun the reconciliation (docs/snowflake/DATA_HANDOFF.md) with Carlos; expect the
-boundary row at 0 and RESULT: PASS.
+How to start: superpowers:brainstorming. This is a project, not a small change: batch 3-4 sharp
+multiple-choice questions (recommendation first) on scope and order (image registry, service
+spec, secrets, Postgres roles and RLS on Snowflake Postgres, Cortex live smoke, backup/restore
+rehearsal), and split it into PRs that each end in something Carlos can click. Any Snowsight or
+console step is a one-action-at-a-time walkthrough with a durable .task.md file (Carlos's global
+rule). Plan reviewed and approved before any dispatch.
+
+Branch: branch from main explicitly once the first PR is planned (git checkout -b <name> main).
+Model split: decided in each plan (default: Sonnet implements, Fable reviews, Opus final review;
+Haiku when the plan carries the complete text).
 
 Rules:
 - git rev-parse --abbrev-ref HEAD before every commit; git log --oneline main..HEAD after.
@@ -99,9 +120,11 @@ Rules:
 - TDD with failing-first evidence and revert proofs; the reviewer never re-runs suites.
 - Always backend/.venv/Scripts/python.exe; never pipe pytest; never ruff format; never a bare
   -m router_live or -m snowflake_live.
-- Never read backend/.env; never print SNOWFLAKE_* values; set SNOWFLAKE_USER to the WFS
-  connection's user for live commands (CLAUDE.md gotcha).
-- No real metric value, token or email in the repo, logs or test output.
-- pg suite: DATABASE_URL=postgresql+psycopg://poseidon:poseidon@localhost:5434/poseidon_sdd.
-- gh pr create only on Carlos's word. Carlos merges in the GitHub UI.
+- Never read backend/.env; never print SNOWFLAKE_* values or tokens; set SNOWFLAKE_USER to the WFS
+  connection's user for live commands; live reconciliation also needs DATABASE_URL (any DSN).
+- No real metric value, token, hostname or email in the repo, logs or test output.
+- pg suite: DATABASE_URL=postgresql+psycopg://poseidon:poseidon@localhost:5434/poseidon_sdd
+  (docker start infra-db-1 if Docker Desktop was stopped).
+- gh pr create and any Snowflake object creation only on Carlos's word. Carlos merges in the
+  GitHub UI.
 ```

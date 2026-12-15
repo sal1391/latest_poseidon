@@ -46,8 +46,11 @@ cd backend && env -u PERPLEXITY_API_KEY .venv/Scripts/python.exe -B -m pytest \
 uv pip install --python backend/.venv/Scripts/python.exe -e "backend[dev,reconcile]"
 
 # Live reconciliation against mom-comparison (signs in through the browser; counts-only stdout;
-# see docs/snowflake/DATA_HANDOFF.md) -> RESULT: PASS on 2026-12-14
-cd backend && DATA_BACKEND=snowflake MOM_COMPARISON_PATH='C:\Users\CSalgado\github\mom_comparison_export' \
+# see docs/snowflake/DATA_HANDOFF.md) -> RESULT: PASS on 2026-12-15 (PR 3, cutoff row 0). Settings
+# require DATABASE_URL (any valid DSN; the run never touches Postgres): without it the run exits 2
+# with `cannot build Settings (ValidationError)`. Also set SNOWFLAKE_USER (see Gotchas).
+cd backend && DATABASE_URL=postgresql+psycopg://poseidon:poseidon@localhost:5434/poseidon_sdd \
+  DATA_BACKEND=snowflake MOM_COMPARISON_PATH='C:\Users\CSalgado\github\mom_comparison_export' \
   .venv/Scripts/python.exe -B -m poseidon.scripts.reconcile_mom_comparison
 
 # Postgres-backed suite (needs the compose `db` service up; DATABASE_URL points at it, e.g.

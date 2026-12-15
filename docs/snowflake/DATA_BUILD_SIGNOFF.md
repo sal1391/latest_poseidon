@@ -51,6 +51,35 @@ Return this file, filled in. The steps are in `docs/snowflake/DATA_HANDOFF.md` (
     - Data note: some count values are fractional on both sides (the two apps agree on them),
       although the ontology describes inquiries as one per row.
 
+## PR 3 rerun (2026-12-15): certified Win Rate guard fixed (D89)
+
+- Commit: `2b34a3e` (branch `fix/win-rate-having-float`); operator Carlos Salgado (sign-in), with
+  Claude running the command. Same months and filters as above.
+- Step B only (the client code is unchanged since Step A).
+
+    | metric | checked | matched | mismatched |
+    |---|---|---|---|
+    | VOLUME | 16353 | 16353 | 0 |
+    | GP | 16353 | 16353 | 0 |
+    | MARGIN | 16353 | 16353 | 0 |
+    | NUM_WON | 16353 | 16353 | 0 |
+    | NUM_INQUIRIES | 16353 | 16353 | 0 |
+    | NUM_LOST | 16353 | 16353 | 0 |
+    | WIN_RATE (derived from mom-comparison counts) | 6179 | 6179 | 0 |
+    | WIN_RATE at the 5-inquiry cutoff (regression guard) | 0 | | |
+    | compute_kpis re-check | 240 | 240 | 0 |
+    | duplicate keys | 96 | 96 | 0 |
+
+- RESULT line (exactly as printed): `RESULT: PASS`
+- Notes:
+  - The 74 Win Rate blanks of 2026-12-14 are gone: WIN_RATE matched rose from 6105 to 6179 and
+    the cutoff row is 0. Snowflake's `CAST(FLOAT AS NUMBER(38,6))` rounds, as the design expected.
+  - The per-metric checked count moved from 16354 to 16353: the live data changed between the
+    two days (one fewer group in the grid), not the comparison.
+  - The first attempt stopped before sign-in with `cannot build Settings (ValidationError)`:
+    `DATABASE_URL` was not in the shell (section 2, item 3). The rerun set it to the local dev
+    database for the command; the run never touches Postgres.
+
 No metric values, customer names or credentials are recorded in this file.
 
 ## Sign-off
