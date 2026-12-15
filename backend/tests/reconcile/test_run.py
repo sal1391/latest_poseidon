@@ -839,7 +839,10 @@ def exactly_five(monkeypatch):
 
 
 class _CutoffClient(FakeClient):
-    """Drops BETA MARINE from the Win Rate breakdown, like the pre-D89 certified HAVING on FLOAT noise."""
+    """Drops BETA MARINE from the Win Rate breakdown.
+
+    Like the pre-D89 certified HAVING on FLOAT noise.
+    """
 
     def run_breakdown_query(self, spec):
         result = super().run_breakdown_query(spec)
@@ -889,6 +892,7 @@ def test_cli_without_boundary_has_zero_row_and_no_detail_line(env, capsys):
     assert code == 0
     assert "boundary detail in" not in out
     lines = out.splitlines()
-    row = next(ln for ln in lines if ln.startswith("WIN_RATE at the 5-inquiry cutoff (regression guard)"))
+    prefix = "WIN_RATE at the 5-inquiry cutoff (regression guard)"
+    row = next(ln for ln in lines if ln.startswith(prefix))
     assert row.split()[-1] == "0"
     assert lines[-1] == "RESULT: PASS"

@@ -121,7 +121,7 @@ The stdout of a normal run looks like this. The script itself prints counts only
     metric                                          checked   matched  mismatched
     VOLUME                                               96        96           0
     ...
-    WIN_RATE (derived from mom-comparison counts)        72        68           0
+    WIN_RATE (derived from mom-comparison counts)        72        72           0
     WIN_RATE at the 5-inquiry cutoff (regression guard)                  0
     compute_kpis re-check                               240       240           0
     duplicate keys                                       96        96           0
