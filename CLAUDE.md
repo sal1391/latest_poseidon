@@ -33,10 +33,10 @@ doc as current. Decisions taken in feature specs used to not propagate; that is 
 - **Cortex via the SQL `COMPLETE` function with emulated tools.** D40 chose the Cortex REST
   Messages endpoint with native tool calling.
 
-## Commands — verified 2026-12-14 (mom-comparison reconciliation PR 2), copy-pasteable
+## Commands — verified 2026-12-15 (Win Rate HAVING fix PR 3), copy-pasteable
 
 ```bash
-# Offline Python suite -> 2619 passed, 14 skipped, 159 deselected (~90s), with the [reconcile]
+# Offline Python suite -> 2620 passed, 14 skipped, 159 deselected (~90s), with the [reconcile]
 # extra installed (pandas); without it the tests/reconcile modules skip and the figures drop
 cd backend && env -u PERPLEXITY_API_KEY .venv/Scripts/python.exe -B -m pytest \
   -p no:cacheprovider \
@@ -46,12 +46,15 @@ cd backend && env -u PERPLEXITY_API_KEY .venv/Scripts/python.exe -B -m pytest \
 uv pip install --python backend/.venv/Scripts/python.exe -e "backend[dev,reconcile]"
 
 # Live reconciliation against mom-comparison (signs in through the browser; counts-only stdout;
-# see docs/snowflake/DATA_HANDOFF.md) -> RESULT: PASS on 2026-12-14
-cd backend && DATA_BACKEND=snowflake MOM_COMPARISON_PATH='C:\Users\CSalgado\github\mom_comparison_export' \
+# see docs/snowflake/DATA_HANDOFF.md) -> RESULT: PASS on 2026-12-15 (PR 3, cutoff row 0). Settings
+# require DATABASE_URL (any valid DSN; the run never touches Postgres): without it the run exits 2
+# with `cannot build Settings (ValidationError)`. Also set SNOWFLAKE_USER (see Gotchas).
+cd backend && DATABASE_URL=postgresql+psycopg://poseidon:poseidon@localhost:5434/poseidon_sdd \
+  DATA_BACKEND=snowflake MOM_COMPARISON_PATH='C:\Users\CSalgado\github\mom_comparison_export' \
   .venv/Scripts/python.exe -B -m poseidon.scripts.reconcile_mom_comparison
 
 # Postgres-backed suite (needs the compose `db` service up; DATABASE_URL points at it, e.g.
-# postgresql+psycopg://poseidon:poseidon@localhost:5434/poseidon when the compose db is started with a port override; the tracked compose file maps 5432) -> 369 passed, 0 skipped
+# postgresql+psycopg://poseidon:poseidon@localhost:5434/poseidon when the compose db is started with a port override; the tracked compose file maps 5432) -> 372 passed, 0 skipped
 # To start it that way, pass a second `-f` file containing exactly:
 #   services:
 #     db:
@@ -87,16 +90,16 @@ cd web && npx drizzle-kit migrate      # reads DRIZZLE_DATABASE_URL
 # Fresh local database after the Phase 16 cutover: docker compose -f infra/docker-compose.yml down -v
 ```
 
-**Figures verified 2026-12-14 (mom-comparison reconciliation PR 2), each run once, to its own file, never
-piped:** offline Python 2619 passed, 14 skipped, 159 deselected, 1 warning (the pre-existing Starlette `httpx` deprecation), with the `[reconcile]` extra installed (run exactly as written above, with real `SNOWFLAKE_*`
+**Figures verified 2026-12-15 (Win Rate HAVING fix PR 3), each run once, to its own file, never
+piped:** offline Python 2620 passed, 14 skipped, 159 deselected, 1 warning (the pre-existing Starlette `httpx` deprecation), with the `[reconcile]` extra installed and `DATABASE_URL` unset (with it set and the db reachable, the pg modules collect and the deselected count rises; run exactly as written above, with real `SNOWFLAKE_*`
 values present in the shell: they change nothing, because `DATA_BACKEND` defaults to synthetic and the Snowflake tests build hermetic settings); `ruff check` clean;
-`tests/contracts` 9 passed (nine dots in the `-q` output; `contracts/` unchanged; `git status --short contracts/` empty); pg suite 369 passed, 0
+`tests/contracts` 9 passed (nine dots in the `-q` output; `contracts/` unchanged; `git status --short contracts/` empty); pg suite 372 passed, 0
 skipped, run serially against the compose `db` service (host port 5434 when the compose db is started with a port override; the tracked compose file maps 5432).
 Drizzle has five migrations (0000-0004); the pg suite needs the compose `migrate` service to have run against the database it tests,
 AND the synthetic seed (`python -m poseidon.scripts.seed_synthetic`, which compose's backend runs on boot): on a migrated but
 unseeded database 18 pg tests fail with `relation "synthetic.marine_sales_planning_v" does not exist`.
 The `pdf`-marked tests run in the backend container: 2 passed (the brief PDF test and the
-monthly-performance render test); on 2026-12-09 they also passed on the host (output formatting PR 2; not re-run in PR 3 or the Win Rate precision PR, which touch no PDF path).
+monthly-performance render test); on 2026-12-09 they also passed on the host (output formatting PR 2; not re-run in output formatting PR 3, the Win Rate precision PR or the Win Rate HAVING fix PR 3, which touch no PDF path).
 Web `npm test` 276 passed, 15 skipped offline (re-run 2026-12-14, Snowflake data client PR 1, which touches no web code), web `npx tsc --noEmit` clean, Vite frontend 171 passed in 18 files and `npm run lint` clean:
 the Vite figures carried from PR B, not re-run in PR C, the UI pass PRs, F1 or the MinIO removal (the Vite app is untouched by all of them). The web package defines no lint script,
 so there is no web lint figure.

@@ -81,8 +81,12 @@ _SYNTHETIC_SCHEMA = "synthetic"
 # metric); the small-sample guard has no structured ontology field, so —
 # unlike the GL dual-purpose exclusion below — it is legitimately hardcoded
 # here.
+# The inquiry column is FLOAT, so the sum is rounded to 6 decimals before the
+# cutoff: a group of exactly 5 can otherwise sum to 4.9999999999 and be dropped
+# (D89). The WIN_RATE division keeps plain NULLIF(SUM(...), 0) because this
+# guard always accompanies it and the frame query refuses WIN_RATE.
 _SMALL_SAMPLE_METRIC = "WIN_RATE"
-_SMALL_SAMPLE_HAVING = 'HAVING SUM("#_INQUIRIES") >= 5'
+_SMALL_SAMPLE_HAVING = 'HAVING CAST(SUM("#_INQUIRIES") AS NUMERIC(38,6)) >= 5'
 
 # The only metric on W_MARINE_GL_SOURCE_AI that measures the dual-purpose
 # AMOUNT_USD column. The guard's *clause text* always comes from the

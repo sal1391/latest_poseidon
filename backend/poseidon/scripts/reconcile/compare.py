@@ -34,9 +34,9 @@ class Mismatch:
 class Boundary:
     """Poseidon WIN_RATE None where mom has a number and its inquiries sit on the cutoff.
 
-    Known defect of the certified ``HAVING SUM("#_INQUIRIES") >= 5`` on a FLOAT column: a group
-    of exactly 5 can sum to 4.9999999999 and be dropped. Reported, not a mismatch (Carlos,
-    2026-12-14).
+    Regression guard since D89 (any case fails the run). The certified guard once ran
+    ``HAVING SUM("#_INQUIRIES") >= 5`` on a FLOAT column, so a group of exactly 5 could sum to
+    4.9999999999 and be dropped; D89 rounds the sum to 6 decimals, so the expected count is 0.
     """
 
     key: tuple

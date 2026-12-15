@@ -59,7 +59,7 @@ GROUPINGS: tuple[tuple[str, ...], ...] = (
 )
 SIX_METRICS = ("VOLUME", "GP", "MARGIN", "NUM_WON", "NUM_INQUIRIES", "NUM_LOST")
 SUMMARY_METRICS = (*SIX_METRICS, "WIN_RATE")
-BOUNDARY_ROW = "WIN_RATE at the 5-inquiry cutoff (known certified-HAVING defect)"
+BOUNDARY_ROW = "WIN_RATE at the 5-inquiry cutoff (regression guard)"
 BOUNDARY_RULE = "win-rate-cutoff-boundary"
 KPI_ROW = "compute_kpis re-check"
 DUP_ROW = "duplicate keys"
@@ -545,11 +545,10 @@ def cli(
         return 2
 
     _print_summary(report)
-    if not report.found:
+    if not report.found and not report.boundary:
         print("RESULT: PASS")
-        if report.boundary:
-            print(f"boundary detail in {_write_detail(report, out_dir)}")
         return 0
     detail = _write_detail(report, out_dir)
-    print(f"RESULT: FAIL ({len(report.found)} mismatches, detail in {detail})")
+    cutoff = f", {len(report.boundary)} at the Win Rate cutoff" if report.boundary else ""
+    print(f"RESULT: FAIL ({len(report.found)} mismatches{cutoff}, detail in {detail})")
     return 1

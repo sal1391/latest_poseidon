@@ -22,7 +22,7 @@ fuel transaction (POI), date column `LIFT_ETA_DATE`, identifier `POI_ID`.
 - 7 certified metrics with exact SQL: `VOLUME`=SUM(FIXED_TONS) · `GP`=SUM(GROSS_PROFIT) ·
   `MARGIN`=SUM(GP)/NULLIF(SUM(FIXED_TONS),0) (**never** sum/average a margin column) ·
   `NUM_WON` · `NUM_INQUIRIES` · `NUM_LOST` (derived) · `WIN_RATE` (diagnostic, small-sample
-  guard `HAVING SUM("#_INQUIRIES") >= 5`).
+  guard `HAVING CAST(SUM("#_INQUIRIES") AS NUMERIC(38,6)) >= 5`, float-safe since D89).
 - 21 **observed** `negative_constraints` — real hallucinated identifiers from shipped apps
   (`PORT_NM/PORT_NAME/PORT → LOC_NM`, `TONS/TONNAGE → FIXED_TONS`, `FIXTURES → "#_FIXTURES"`,
   `PROFIT/GP_AMOUNT → GROSS_PROFIT`, ...), plus 8 business rules and disambiguations.

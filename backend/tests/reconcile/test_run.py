@@ -839,7 +839,10 @@ def exactly_five(monkeypatch):
 
 
 class _CutoffClient(FakeClient):
-    """Drops BETA MARINE from the Win Rate breakdown, like the certified HAVING on FLOAT noise."""
+    """Drops BETA MARINE from the Win Rate breakdown.
+
+    Like the pre-D89 certified HAVING on FLOAT noise.
+    """
 
     def run_breakdown_query(self, spec):
         result = super().run_breakdown_query(spec)
@@ -859,12 +862,11 @@ def _cutoff_cli(env):
     )
 
 
-def test_cli_boundary_only_passes_with_row_and_detail_line(env, capsys, exactly_five):
+def test_cli_boundary_only_fails_with_row_and_detail(env, capsys, exactly_five):
     code = _cutoff_cli(env)
     out = capsys.readouterr().out
-    assert code == 0, out
-    assert "RESULT: PASS" in out
-    label = "WIN_RATE at the 5-inquiry cutoff (known certified-HAVING defect)"
+    assert code == 1, out
+    label = "WIN_RATE at the 5-inquiry cutoff (regression guard)"
     lines = out.splitlines()
     i = next(n for n, line in enumerate(lines) if line.startswith("WIN_RATE (derived"))
     assert lines[i + 1].startswith(label)
@@ -872,18 +874,16 @@ def test_cli_boundary_only_passes_with_row_and_detail_line(env, capsys, exactly_
     assert lines[i + 1].split()[-1] == "4"
     checked, matched, mismatched = lines[i].split()[-3:]
     assert int(checked) == int(matched) + 4 and mismatched == "0"
-    assert lines[-1].startswith("boundary detail in ")
-    assert out.index("RESULT: PASS") < out.index("boundary detail in ")
-    visible = out.split("boundary detail in ")[0]
-    for fragment in ("12345", "2500.25", "800.5", "BETA MARINE", "ACME", "SINGAPORE"):
-        assert fragment not in visible
     (path,) = (env / "out").glob("reconcile-*.csv")
+    assert lines[-1] == f"RESULT: FAIL (0 mismatches, 4 at the Win Rate cutoff, detail in {path})"
+    assert "boundary detail in" not in out
+    for fragment in ("12345", "2500.25", "800.5", "BETA MARINE", "ACME", "SINGAPORE"):
+        assert fragment not in out
     rows = list(csv.DictReader(path.open(newline="")))
     assert len(rows) == 4
     assert {r["rule"] for r in rows} == {"win-rate-cutoff-boundary"}
     assert {r["key"] for r in rows} == {"BETA MARINE"}
     assert all(float(r["mom_inquiries"]) == 5.0 and r["poseidon"] == "" for r in rows)
-    assert lines[-1].endswith(str(path))
 
 
 def test_cli_without_boundary_has_zero_row_and_no_detail_line(env, capsys):
@@ -891,4 +891,8 @@ def test_cli_without_boundary_has_zero_row_and_no_detail_line(env, capsys):
     out = capsys.readouterr().out
     assert code == 0
     assert "boundary detail in" not in out
-    assert "WIN_RATE at the 5-inquiry cutoff (known certified-HAVING defect)" in out
+    lines = out.splitlines()
+    prefix = "WIN_RATE at the 5-inquiry cutoff (regression guard)"
+    row = next(ln for ln in lines if ln.startswith(prefix))
+    assert row.split()[-1] == "0"
+    assert lines[-1] == "RESULT: PASS"
