@@ -33,13 +33,22 @@ doc as current. Decisions taken in feature specs used to not propagate; that is 
 - **Cortex via the SQL `COMPLETE` function with emulated tools.** D40 chose the Cortex REST
   Messages endpoint with native tool calling.
 
-## Commands — verified 2026-12-14 (Snowflake data client PR 1), copy-pasteable
+## Commands — verified 2026-12-14 (mom-comparison reconciliation PR 2), copy-pasteable
 
 ```bash
-# Offline Python suite -> 2557 passed, 14 skipped, 159 deselected (~65s)
+# Offline Python suite -> 2619 passed, 14 skipped, 159 deselected (~90s), with the [reconcile]
+# extra installed (pandas); without it the tests/reconcile modules skip and the figures drop
 cd backend && env -u PERPLEXITY_API_KEY .venv/Scripts/python.exe -B -m pytest \
   -p no:cacheprovider \
   -m 'not pg and not pdf and not router_live and not research_live and not snowflake_live'
+
+# The [reconcile] extra (pandas only; the app never imports it), from the repo root
+uv pip install --python backend/.venv/Scripts/python.exe -e "backend[dev,reconcile]"
+
+# Live reconciliation against mom-comparison (signs in through the browser; counts-only stdout;
+# see docs/snowflake/DATA_HANDOFF.md) -> RESULT: PASS on 2026-12-14
+cd backend && DATA_BACKEND=snowflake MOM_COMPARISON_PATH='C:\Users\CSalgado\github\mom_comparison_export' \
+  .venv/Scripts/python.exe -B -m poseidon.scripts.reconcile_mom_comparison
 
 # Postgres-backed suite (needs the compose `db` service up; DATABASE_URL points at it, e.g.
 # postgresql+psycopg://poseidon:poseidon@localhost:5434/poseidon when the compose db is started with a port override; the tracked compose file maps 5432) -> 369 passed, 0 skipped
@@ -78,8 +87,8 @@ cd web && npx drizzle-kit migrate      # reads DRIZZLE_DATABASE_URL
 # Fresh local database after the Phase 16 cutover: docker compose -f infra/docker-compose.yml down -v
 ```
 
-**Figures verified 2026-12-14 (Snowflake data client PR 1), each run once, to its own file, never
-piped:** offline Python 2557 passed, 14 skipped, 159 deselected (run exactly as written above, with real `SNOWFLAKE_*`
+**Figures verified 2026-12-14 (mom-comparison reconciliation PR 2), each run once, to its own file, never
+piped:** offline Python 2619 passed, 14 skipped, 159 deselected, 1 warning (the pre-existing Starlette `httpx` deprecation), with the `[reconcile]` extra installed (run exactly as written above, with real `SNOWFLAKE_*`
 values present in the shell: they change nothing, because `DATA_BACKEND` defaults to synthetic and the Snowflake tests build hermetic settings); `ruff check` clean;
 `tests/contracts` 9 passed (nine dots in the `-q` output; `contracts/` unchanged; `git status --short contracts/` empty); pg suite 369 passed, 0
 skipped, run serially against the compose `db` service (host port 5434 when the compose db is started with a port override; the tracked compose file maps 5432).
@@ -110,6 +119,11 @@ above *are* the gate.
   test errors at the fixture with `database_url Field required`; the tests never touch Postgres. The
   sign-in tab opens in the Windows default browser; a cold sign-in inside a chat turn waits up to
   120 s with no visible progress, then fails the turn.
+- **This shell's `SNOWFLAKE_USER` is not the browser sign-in identity.** An `externalbrowser` run
+  as it fails with Snowflake 390191 "The user you were trying to authenticate as differs from the
+  user currently logged in at the IDP". Set `SNOWFLAKE_USER` for that one command to the `user` of
+  the `WFS` entry in `~/.snowflake/connections.toml` (the reconciliation of 2026-12-14 did). Never
+  print either value.
 - **`group_by` is a list now** (Phase 17 PR B). The dev router and the stub scripts may still send a
   string, which `Args` wraps.
 - **Always spell out `.venv/Scripts/python.exe`. Never a bare `python`.** A bare `python` resolves
