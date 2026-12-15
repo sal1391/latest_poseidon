@@ -122,17 +122,19 @@ The stdout of a normal run looks like this. The script itself prints counts only
     VOLUME                                               96        96           0
     ...
     WIN_RATE (derived from mom-comparison counts)        72        68           0
-    WIN_RATE at the 5-inquiry cutoff (known certified-HAVING defect)     4
+    WIN_RATE at the 5-inquiry cutoff (regression guard)                  0
     compute_kpis re-check                               240       240           0
     duplicate keys                                       96        96           0
     RESULT: PASS
-    boundary detail in <path>
 
-The rows are VOLUME, GP, MARGIN, NUM_WON, NUM_INQUIRIES, NUM_LOST, WIN_RATE (derived from mom-comparison counts), the cutoff row, compute_kpis re-check, and duplicate keys. On FAIL, the last line is:
+The rows are VOLUME, GP, MARGIN, NUM_WON, NUM_INQUIRIES, NUM_LOST, WIN_RATE (derived from mom-comparison counts), the cutoff row, compute_kpis re-check, and duplicate keys. On FAIL, the last line is one of:
 
     RESULT: FAIL (<n> mismatches, detail in <path>)
+    RESULT: FAIL (<n> mismatches, <b> at the Win Rate cutoff, detail in <path>)
 
-**The cutoff row.** `WIN_RATE at the 5-inquiry cutoff (known certified-HAVING defect)` is a count, not a mismatch. It counts groups where Poseidon has no Win Rate but mom-comparison has one, and mom-comparison's INQUIRIES is within 0.000001 of 5. This is a known defect in the certified query: its `HAVING SUM("#_INQUIRIES") >= 5` runs on a FLOAT column, so a group with exactly 5 inquiries can sum to 4.9999999999 and be dropped. The fix is queued for a certification PR. These cases do not change PASS or FAIL. The WIN_RATE row's checked count includes them (checked = matched + mismatched + cutoff), and its matched count excludes them. When there are any, the script writes the detail CSV and prints a last line `boundary detail in <path>`; that line holds no values.
+The second form appears when any cutoff cases exist. Neither line holds a value.
+
+**The cutoff row.** `WIN_RATE at the 5-inquiry cutoff (regression guard)` is a count. It counts groups where Poseidon has no Win Rate but mom-comparison has one at 5 inquiries (within 0.000001). Since D89 the certified guard rounds the FLOAT sum to 6 decimals, so the expected count is 0, and any case fails the run. The WIN_RATE row's checked count includes them (checked = matched + mismatched + cutoff), and its matched count excludes them. When the run fails, the detail CSV includes the cutoff cases.
 
 ## 6. What the run checks
 
@@ -163,7 +165,7 @@ Paste the summary table (including the cutoff row) and the `RESULT:` line into t
 
 Never paste the detail file or anything from it. It holds real values.
 
-The detail CSV (written on FAIL, and on PASS when there are cutoff cases, whose rows carry the rule `win-rate-cutoff-boundary`) has the columns month, filter, grouping, key, metric, poseidon, mom, rule and mom_inquiries (the mom-comparison INQUIRIES for that key, filled on WIN_RATE rows only, to show whether a mismatch sits on the cutoff). The operator opens it locally only. A real difference in the data's meaning goes to Carlos as a finding.
+The detail CSV (written on FAIL, including cutoff cases, whose rows carry the rule `win-rate-cutoff-boundary`) has the columns month, filter, grouping, key, metric, poseidon, mom, rule and mom_inquiries (the mom-comparison INQUIRIES for that key, filled on WIN_RATE rows only, to show whether a mismatch sits on the cutoff). The operator opens it locally only. A real difference in the data's meaning goes to Carlos as a finding.
 
 ## 8. What to capture on failure
 
